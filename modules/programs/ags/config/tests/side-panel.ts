@@ -29,20 +29,16 @@ function widgets(root: Gtk.Widget): Gtk.Widget[] {
   return result
 }
 
-function entryFrame(entry: Gtk.Entry, window: Gtk.Window) {
+function widgetFrame(widget: Gtk.Widget, window: Gtk.Window) {
   const snapshot = new Gtk.Snapshot()
-  new Gtk.WidgetPaintable({ widget: entry }).snapshot(
-    snapshot,
-    entry.get_width(),
-    entry.get_height(),
-  )
+  new Gtk.WidgetPaintable({ widget }).snapshot(snapshot, widget.get_width(), widget.get_height())
   const node = snapshot.to_node()
-  check(node, "The entry produced no visible text or cursor")
-  const texture = window.get_renderer()!.render_texture(node!, entry.compute_bounds(entry)[1])
+  check(node, "The widget produced no visible content")
+  const texture = window.get_renderer()!.render_texture(node!, widget.compute_bounds(widget)[1])
   return texturePixels(texture)
 }
 
-function paintedHeight(frame: ReturnType<typeof entryFrame>) {
+function paintedHeight(frame: ReturnType<typeof widgetFrame>) {
   let top = frame.height
   let bottom = -1
   for (let y = 0; y < frame.height; y++)
@@ -64,11 +60,11 @@ async function checkReadoutCursor(
   entry.text = sample
   other.grab_focus()
   await wait(30)
-  const reference = entryFrame(entry, window)
+  const reference = widgetFrame(entry, window)
   entry.grab_focus()
   entry.set_position(-1)
   await wait(30)
-  const focused = entryFrame(entry, window)
+  const focused = widgetFrame(entry, window)
   check(
     focused.width === reference.width && focused.height === reference.height,
     "Shortening the cursor should not resize the number field",
@@ -88,7 +84,7 @@ async function checkReadoutCursor(
     }
   entry.text = ""
   await wait(30)
-  const cursorHeight = paintedHeight(entryFrame(entry, window))
+  const cursorHeight = paintedHeight(widgetFrame(entry, window))
   const numberHeight = paintedHeight(reference)
   check(
     cursorHeight >= numberHeight * 0.9 && cursorHeight <= numberHeight * 1.2,
@@ -113,6 +109,8 @@ app.start({
       let setForecast!: (value: Forecast | null) => void
       let setLocation!: (value: WeatherLocation | null) => void
       let setWeatherUpdatedAt!: (value: number) => void
+      let setWeatherResults!: (value: WeatherLocation[]) => void
+      let selectedCity: WeatherLocation | undefined
       let setSchedule!: (value: ShutdownSchedule | null) => void
       let dismissPanel!: () => void
       let launched: Gdk.Monitor | undefined
@@ -142,16 +140,19 @@ app.start({
         const [location, updateLocation] = createState<WeatherLocation | null>(null)
         const [forecast, updateForecast] = createState<Forecast | null>(null)
         const [updatedAt, updateUpdatedAt] = createState(Date.now())
+        const [results, updateResults] = createState<WeatherLocation[]>([])
         setForecast = updateForecast
         setLocation = updateLocation
         setWeatherUpdatedAt = updateUpdatedAt
+        setWeatherResults = updateResults
         const weather: ReturnType<typeof createWeather> = {
           location,
           forecast,
+          airQuality: createState(null)[0],
           updatedAt,
           busy: createState(false)[0],
           error: createState("")[0],
-          results: createState<WeatherLocation[]>([])[0],
+          results,
           searching: createState(false)[0],
           searchError: createState("")[0],
           refresh: async () => {
@@ -160,8 +161,15 @@ app.start({
             refreshedWhileSliding ||= window.margin_right !== 0
             updateUpdatedAt(Date.now())
           },
-          search: async () => {},
-          select: () => {},
+          search: async (query) => {
+            if (!query) updateResults([])
+          },
+          select: (city) => {
+            selectedCity = city
+            updateLocation(city)
+            updateForecast(null)
+            updateResults([])
+          },
         }
         fixture = notificationFixture()
         notificationPopups = createNotificationPopups(fixture.notifications)
@@ -392,27 +400,88 @@ app.start({
       }
       const monitor = activeMonitor ?? app.get_monitors()[0]
       check(monitor, "No Wayland monitor is available")
+      panel.toggle(monitor)
+      await wait(300)
+      const empty = widgets(window)
+      const emptySummary = empty.find(
+        (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-summary"),
+      ) as Gtk.Button
+      emptySummary.emit("clicked")
+      await wait(300)
+      check(
+        empty.some((widget) => widget instanceof Gtk.SearchEntry && widget.get_mapped()),
+        "Weather without a location should open city search",
+      )
+      check(window.get_width() <= 440, "The empty weather view should fit the panel")
+      panel.close()
+      await wait(250)
       setLocation({ id: 1, name: "Test city", detail: "Test region", latitude: 0, longitude: 0 })
       const now = Math.floor(Date.now() / 1000)
-      setForecast({
+      const forecast: Forecast = {
         timezone: "Asia/Tokyo",
-        current: { time: now, temperature: 12, feelsLike: 10, wind: 8, code: 0, day: false },
-        hours: [0, 1, 2, 3, 4, 5].map((index) => ({
+        current: {
+          time: now,
+          temperature: 12,
+          feelsLike: 10,
+          wind: 8,
+          gusts: 14,
+          windDirection: 270,
+          humidity: 70,
+          dewPoint: 7,
+          pressure: 1012,
+          visibility: 24000,
+          cloudCover: 40,
+          uv: 1.5,
+          code: 0,
+          day: false,
+        },
+        quarters: [],
+        hours: Array.from({ length: 24 }, (_, index) => ({
           time: now + index * 3600,
-          temperature: 12 - index,
-          rain: index * 10,
+          temperature: [
+            12, 12, 11, 11, 10, 10, 11, 13, 15, 17, 18, 19, 20, 20, 19, 18, 16, 15, 14, 13, 13, 12,
+            12, 11,
+          ][index],
+          feelsLike: 10,
+          humidity: 70,
+          dewPoint: 7,
+          chance: (index % 6) * 15,
+          precipitation: (index % 6) * 0.2,
+          snowfall: 0,
           code: 2,
+          cloudCover: 40,
+          pressure: 1012,
+          visibility: 24000,
+          wind: 8,
+          gusts: 14,
+          windDirection: 270,
+          uv: 1,
           day: false,
         })),
-        days: [0, 1, 2, 3, 4].map((index) => ({
+        days: Array.from({ length: 7 }, (_, index) => ({
           time: now + index * 86400,
-          high: 15,
-          low: 8,
+          high: 15 + index,
+          low: 8 + index / 2,
+          feelsHigh: 14 + index,
+          feelsLow: 6 + index / 2,
           code: 2,
           sunrise: now,
           sunset: now + 36000,
+          daylight: 36000,
+          sunshine: 20000,
+          uv: 2.5,
+          precipitation: 2.4,
+          snowfall: 0,
+          chance: 45,
+          wind: 20,
+          gusts: 35,
+          windDirection: 200,
+          moonrise: now + 3600,
+          moonset: now + 40000,
+          moonPhase: 0.3,
         })),
-      })
+      }
+      setForecast(forecast)
       setSchedule({ type: "poweroff", when: Date.now() + 94 * 60_000 + 20_000 })
       setWeatherUpdatedAt(0)
       panel.toggle(monitor)
@@ -494,6 +563,309 @@ app.start({
         "Reopening the combined view must restore the power controls",
       )
       const all = widgets(window)
+      const summary = all.find(
+        (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-summary"),
+      ) as Gtk.Button
+      const weatherPage = all.find((widget) => widget.has_css_class("weather-page"))!
+      const controls = all.find((widget) => widget.has_css_class("control-page"))!
+      const back = all.find(
+        (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-back"),
+      ) as Gtk.Button
+      summary.emit("clicked")
+      await wait(350)
+      check(
+        weatherPage.get_mapped() && !controls.get_mapped(),
+        "Weather should replace the entire control page",
+      )
+      const panelWidth = Math.min(400, monitor.get_geometry().width)
+      check(
+        window.get_width() === panelWidth && window.get_height() === monitor.get_geometry().height,
+        `The weather page should retain the panel dimensions: ${window.get_width()}`,
+      )
+      const card = (name: string) => all.find((widget) => widget.has_css_class(name))!
+      const hourlyCard = card("hourly-trend-card"),
+        dailyCard = card("daily-trend-card")
+      const plot = widgets(hourlyCard).find((widget) => widget.has_css_class("trend-chart"))!
+      const chartKeys = (chart: Gtk.Widget) => {
+        const controllers = chart.observe_controllers()
+        for (let index = 0; index < controllers.get_n_items(); index++) {
+          const controller = controllers.get_item(index)
+          if (controller instanceof Gtk.EventControllerKey) return controller
+        }
+      }
+      // The weather header names the open page: the city, a day, or an hour.
+      const title = () =>
+        (
+          widgets(weatherPage).find(
+            (widget) =>
+              widget instanceof Gtk.Label &&
+              widget.has_css_class("panel-title") &&
+              widget.get_mapped(),
+          ) as Gtk.Label
+        ).label
+      const headerButton = (tooltip: string) =>
+        widgets(weatherPage).find(
+          (widget) => widget instanceof Gtk.Button && widget.tooltip_text === tooltip,
+        ) as Gtk.Button
+      const press = async (keys: Gtk.EventControllerKey, ...names: number[]) => {
+        for (const key of names) keys.emit("key-pressed", key, 0, 0)
+        await wait(300)
+      }
+      const chartIn = (root: Gtk.Widget) =>
+        widgets(root).find((widget) => widget.has_css_class("trend-chart"))!
+      const dailyKeys = chartKeys(chartIn(dailyCard))
+      check(dailyKeys, "Daily forecasts should support keyboard inspection")
+      const dayName = (index: number) =>
+        new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", weekday: "long" }).format(
+          (now + index * 86400) * 1000,
+        )
+      await press(dailyKeys!, Gdk.KEY_End, Gdk.KEY_Return)
+      check(title().includes(dayName(6)), "Enter should open the seventh forecast day")
+      check(
+        window.get_width() === panelWidth,
+        `The day page widened the panel to ${window.get_width()}`,
+      )
+      headerButton("Previous day").emit("clicked")
+      await wait(300)
+      check(title().includes(dayName(5)), "Previous day should step back one day")
+      back.emit("clicked")
+      await wait(300)
+      check(title() === "Test city", "Back from a day should return to the forecast")
+      // An hour opened from a day returns to that day.
+      await press(dailyKeys!, Gdk.KEY_Home, Gdk.KEY_Return)
+      const dayHoursCard = widgets(weatherPage).find(
+        (widget) => widget.has_css_class("day-hours-trend-card") && widget.get_mapped(),
+      )!
+      await press(chartKeys(chartIn(dayHoursCard))!, Gdk.KEY_Home, Gdk.KEY_Return)
+      const firstHour = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Tokyo",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(now * 1000)
+      check(
+        title() === `${dayName(0)} ${firstHour}`,
+        `The hour page should be titled with its day and time: ${title()}`,
+      )
+      back.emit("clicked")
+      await wait(300)
+      check(title().startsWith(dayName(0)), "Back from an hour should return to its day")
+      back.emit("clicked")
+      await wait(300)
+      check(title() === "Test city", "Back from a day should return to the forecast")
+      const precipitationChoice = widgets(hourlyCard).find(
+        (widget) =>
+          widget instanceof Gtk.ToggleButton &&
+          (widget.get_child() as Gtk.Label | null)?.label === "Precipitation",
+      ) as Gtk.ToggleButton
+      // Every measurement, including those in the "More" menus, fits the panel.
+      for (const option of widgets(weatherPage).filter(
+        (widget): widget is Gtk.Button =>
+          widget instanceof Gtk.Button && widget.has_css_class("trend-metric-option"),
+      )) {
+        option.emit("clicked")
+        await wait(40)
+        check(
+          window.get_width() === panelWidth,
+          `Choosing a forecast measurement widened the panel to ${window.get_width()}`,
+        )
+      }
+      precipitationChoice.emit("clicked")
+      await wait(40)
+      const frame = widgetFrame(plot, window)
+      let tallestRainBar = 0
+      for (let x = 0; x < frame.width; x++) {
+        let run = 0
+        for (let y = 0; y < frame.height; y++) {
+          const pixel = y * frame.stride + x * frame.channels
+          const blue =
+            frame.pixels[pixel + 2] > frame.pixels[pixel] + 40 && frame.pixels[pixel + 3] > 64
+          run = blue ? run + 1 : 0
+          tallestRainBar = Math.max(tallestRainBar, run)
+        }
+      }
+      check(
+        tallestRainBar >= 20,
+        "Precipitation should form visible vertical bars, rather than floating dots",
+      )
+      const chartScroll = plot.get_ancestor(Gtk.ScrolledWindow.$gtype) as Gtk.ScrolledWindow
+      const controllers = chartScroll.observe_controllers()
+      let pan: Gtk.GestureDrag | undefined
+      for (let index = 0; index < controllers.get_n_items(); index++) {
+        const controller = controllers.get_item(index)
+        // GTK's own drag gesture on scrolled windows only handles touchscreens.
+        if (controller instanceof Gtk.GestureDrag && !controller.touch_only) pan = controller
+      }
+      check(pan, "Hourly forecasts should pan by dragging")
+      pan!.emit("drag-begin", 200, 60)
+      pan!.emit("drag-update", -2, 1)
+      check(chartScroll.hadjustment.value === 0, "A click's jitter must not pan the chart")
+      pan!.emit("drag-update", -120, 3)
+      check(
+        chartScroll.hadjustment.value === 120,
+        "Dragging left should reveal later hours, following the pointer",
+      )
+      pan!.emit("drag-end", -120, 3)
+      chartScroll.hadjustment.value = 0
+      const plotKeys = chartKeys(plot)
+      check(plotKeys, "Hourly forecasts should support keyboard inspection")
+      const hourLabel = (index: number) =>
+        new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Tokyo",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format((now + index * 3600) * 1000)
+      await press(plotKeys!, Gdk.KEY_Home, Gdk.KEY_Right, Gdk.KEY_Return)
+      check(
+        title().endsWith(hourLabel(1)),
+        "Right arrow and Enter should open the next hour, in the city's time zone",
+      )
+      headerButton("Next hour").emit("clicked")
+      await wait(300)
+      check(title().endsWith(hourLabel(2)), "Next hour should step forward one hour")
+      back.emit("clicked")
+      await wait(300)
+      await press(plotKeys!, Gdk.KEY_End, Gdk.KEY_Return)
+      check(title().endsWith(hourLabel(23)), "End should reach the last forecast hour")
+      back.emit("clicked")
+      await wait(300)
+      check(title() === "Test city", "Back from an hour should return to the forecast")
+      const weatherScroll = all.find(
+        (widget) => widget instanceof Gtk.ScrolledWindow && widget.has_css_class("weather-scroll"),
+      ) as Gtk.ScrolledWindow
+      weatherScroll.vadjustment.value =
+        weatherScroll.vadjustment.upper - weatherScroll.vadjustment.page_size
+      await wait(100)
+      check(
+        all.some((widget) => widget.has_css_class("sky-path") && widget.get_mapped()),
+        "The weather page should include the sun and moon paths",
+      )
+      weatherScroll.vadjustment.value = 0
+      const scene = all.find((widget) => widget.has_css_class("weather-scene"))!
+      const paintable = new Gtk.WidgetPaintable({ widget: scene })
+      let animationFrames = 0
+      const framesChanged = paintable.connect("invalidate-contents", () => animationFrames++)
+      const settings = Gtk.Settings.get_default()!
+      const motion =
+        settings.gtk_enable_animations &&
+        (!("gtk_interface_reduced_motion" in settings) ||
+          settings.gtk_interface_reduced_motion !== Gtk.ReducedMotion.REDUCE)
+      if (motion) {
+        await wait(180)
+        check(animationFrames > 0, "The weather scene should animate while the page is open")
+        settings.gtk_enable_animations = false
+        await wait(100)
+        const pausedFrames = animationFrames
+        await wait(180)
+        check(
+          animationFrames === pausedFrames,
+          "Disabling animations should stop weather animation updates",
+        )
+        settings.gtk_enable_animations = true
+      }
+      back.emit("clicked")
+      await wait(300)
+      check(
+        controls.get_mapped() && !weatherPage.get_mapped(),
+        "Back should restore the whole control page",
+      )
+      check(
+        window.get_focus() === summary,
+        "Back should return keyboard focus to the weather summary",
+      )
+      const hiddenFrames = animationFrames
+      await wait(100)
+      check(
+        animationFrames === hiddenFrames,
+        "The hidden weather page should stop updating its scene",
+      )
+      paintable.disconnect(framesChanged)
+      summary.emit("clicked")
+      await wait(300)
+      const chooseLocation = widgets(window).find(
+        (widget) =>
+          widget instanceof Gtk.Button && widget.tooltip_text === "Change weather location",
+      ) as Gtk.Button
+      chooseLocation.emit("clicked")
+      await wait(200)
+      const search = widgets(window).find(
+        (widget) => widget instanceof Gtk.SearchEntry,
+      ) as Gtk.SearchEntry
+      check(search.get_mapped(), "Location search should be available in the weather page")
+      search.text = "Another city"
+      search.emit("search-changed")
+      setWeatherResults([
+        {
+          id: 2,
+          name: "Another city with a long location name",
+          detail: "A long region, country and administrative description",
+          latitude: 1,
+          longitude: 1,
+        },
+      ])
+      await wait(40)
+      const locationResult = widgets(window).find(
+        (widget) => widget instanceof Gtk.Button && widget.has_css_class("location-result"),
+      ) as Gtk.Button
+      locationResult.emit("clicked")
+      await wait(200)
+      check(selectedCity?.id === 2, "Choosing a weather location should reach the weather service")
+      check(
+        !plot.get_mapped() && weatherPage.get_mapped(),
+        "Changing cities should hide the previous forecast while keeping weather open",
+      )
+      check(window.get_width() <= 440, "A long city name should not widen the panel")
+      setLocation({ id: 1, name: "Test city", detail: "Test region", latitude: 0, longitude: 0 })
+      setForecast({
+        ...forecast,
+        current: {
+          ...forecast.current,
+          code: null,
+          temperature: null,
+          wind: null,
+          windDirection: null,
+          humidity: null,
+          dewPoint: null,
+          pressure: null,
+          visibility: null,
+          uv: null,
+        },
+        hours: forecast.hours.map((hour) => ({
+          ...hour,
+          temperature: null,
+          precipitation: null,
+          chance: null,
+          wind: null,
+          gusts: null,
+          pressure: null,
+        })),
+        days: forecast.days.map((day) => ({
+          ...day,
+          low: null,
+          high: null,
+          sunrise: null,
+          sunset: null,
+          daylight: null,
+          moonrise: null,
+          moonset: null,
+          moonPhase: null,
+        })),
+      })
+      await wait(80)
+      check(
+        widgetFrame(plot, window).height > 0 && window.get_width() === panelWidth,
+        "Missing measurements should leave a usable weather page without overflowing",
+      )
+      setForecast(forecast)
+      panel.close()
+      await wait(250)
+      panel.toggle(monitor)
+      await wait(300)
+      check(
+        controls.get_mapped() && !weatherPage.get_mapped(),
+        "A normal panel opening should always start at Control center",
+      )
       const outputs = all.find((widget) => widget.has_css_class("audio-outputs"))!
       const outputSelector = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("output-selector"),

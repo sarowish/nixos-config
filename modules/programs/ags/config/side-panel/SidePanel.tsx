@@ -1,5 +1,5 @@
 import app from "ags/gtk4/app"
-import { createEffect, createState, onCleanup, type Accessor } from "ags"
+import { createComputed, createEffect, createState, onCleanup, type Accessor } from "ags"
 import { Astal, Gdk, Gtk } from "ags/gtk4"
 import { interval } from "ags/time"
 import GLib from "gi://GLib?version=2.0"
@@ -8,6 +8,7 @@ import type { createWeather } from "../services/weather"
 import type { createVolumeOsd } from "../services/volume-osd"
 import { registerOverlay } from "../widgets/overlays"
 import WeatherCard from "./WeatherCard"
+import WeatherPage from "./WeatherPage"
 import AudioControls from "./AudioControls"
 import PowerControls from "./PowerControls"
 import type { Notifications } from "../services/notifications"
@@ -37,7 +38,8 @@ export function createSidePanel({
   const [monitor, setMonitor] = createState<Gdk.Monitor | null>(null)
   const open = monitor((value) => value !== null)
   const [now, setNow] = createState(Date.now())
-  const [page, setPage] = createState<"controls" | "notifications">("controls")
+  const [page, setPage] = createState<"controls" | "notifications" | "weather">("controls")
+  const weatherActive = createComputed(() => open() && page() === "weather")
   let progress = 0
   let target = 0
   let from = 0
@@ -102,8 +104,11 @@ export function createSidePanel({
       <PowerControls power={power} now={now} open={open} onClose={close} />
     </scrolledwindow>
   ) as Gtk.ScrolledWindow
+  const summary = (
+    <WeatherCard weather={weather} now={now} onOpen={() => setPage("weather")} />
+  ) as Gtk.Button
   const controls = (
-    <box orientation={Gtk.Orientation.VERTICAL} vexpand>
+    <box class="control-page" orientation={Gtk.Orientation.VERTICAL} vexpand>
       <box class="panel-header" spacing={12}>
         <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={3}>
           <label class="panel-title" xalign={0} label="Control center" />
@@ -121,7 +126,7 @@ export function createSidePanel({
       </box>
       <scrolledwindow class="panel-main" vexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
         <box orientation={Gtk.Orientation.VERTICAL} spacing={16} vexpand>
-          <WeatherCard weather={weather} now={now} />
+          {summary}
           <button
             class="wallpaper-shortcut"
             onClicked={() => {
@@ -165,6 +170,21 @@ export function createSidePanel({
       onClose: () => close(),
     }) as Gtk.Widget,
     "notifications",
+  )
+  pages.add_named(
+    (
+      <WeatherPage
+        weather={weather}
+        now={now}
+        active={weatherActive}
+        onBack={() => {
+          setPage("controls")
+          summary.grab_focus()
+        }}
+        onClose={() => close()}
+      />
+    ) as Gtk.Widget,
+    "weather",
   )
   createEffect(() => {
     pages.visible_child_name = page()

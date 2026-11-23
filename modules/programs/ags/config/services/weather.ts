@@ -4,18 +4,83 @@ import Gio from "gi://Gio?version=2.0"
 import GLib from "gi://GLib?version=2.0"
 import Soup from "gi://Soup?version=3.0"
 import {
+  parseAirQuality,
   parseForecast,
+  pollenKinds,
+  pollutants,
   weatherLocation,
   weatherLocations,
+  type AirQuality,
   type Forecast,
   type WeatherLocation,
 } from "./weather-state"
+
+const forecastCurrent = [
+  "temperature_2m",
+  "apparent_temperature",
+  "relative_humidity_2m",
+  "dew_point_2m",
+  "is_day",
+  "weather_code",
+  "cloud_cover",
+  "pressure_msl",
+  "visibility",
+  "uv_index",
+  "wind_speed_10m",
+  "wind_gusts_10m",
+  "wind_direction_10m",
+].join(",")
+const forecastHourly = [
+  "temperature_2m",
+  "apparent_temperature",
+  "relative_humidity_2m",
+  "dew_point_2m",
+  "precipitation_probability",
+  "precipitation",
+  "snowfall",
+  "weather_code",
+  "cloud_cover",
+  "pressure_msl",
+  "visibility",
+  "wind_speed_10m",
+  "wind_gusts_10m",
+  "wind_direction_10m",
+  "uv_index",
+  "is_day",
+].join(",")
+const forecastDaily = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "apparent_temperature_max",
+  "apparent_temperature_min",
+  "sunrise",
+  "sunset",
+  "daylight_duration",
+  "sunshine_duration",
+  "uv_index_max",
+  "precipitation_sum",
+  "snowfall_sum",
+  "precipitation_probability_max",
+  "wind_speed_10m_max",
+  "wind_gusts_10m_max",
+  "wind_direction_10m_dominant",
+  "moonrise",
+  "moonset",
+  "moon_phase",
+].join(",")
+const airCurrent = [
+  "european_aqi",
+  ...pollutants.flatMap(({ key }) => [`european_aqi_${key}`, key]),
+  ...pollenKinds.map(({ key }) => `${key}_pollen`),
+].join(",")
 
 export function createWeather() {
   const directory = `${GLib.get_user_state_dir()}/ags`
   const path = `${directory}/weather.json`
   const [location, setLocation] = createState<WeatherLocation | null>(null)
   const [forecast, setForecast] = createState<Forecast | null>(null)
+  const [airQuality, setAirQuality] = createState<AirQuality | null>(null)
   const [updatedAt, setUpdatedAt] = createState(0)
   const [busy, setBusy] = createState(false)
   const [error, setError] = createState("")
@@ -25,7 +90,9 @@ export function createWeather() {
   const session = new Soup.Session({ timeout: 15, user_agent: "ags-shell-weather/1.0" })
   let request: Gio.Cancellable | undefined
   let searchRequest: Gio.Cancellable | undefined
+  let airRequest: Gio.Cancellable | undefined
   let response: unknown
+  let airResponse: unknown
   let stopped = false
 
   try {
@@ -41,6 +108,14 @@ export function createWeather() {
         response = saved.response
         setUpdatedAt(saved.updatedAt)
       }
+      // Air quality is supplementary: an unreadable cache entry must not hide the forecast.
+      if (saved.airResponse)
+        try {
+          setAirQuality(parseAirQuality(saved.airResponse))
+          airResponse = saved.airResponse
+        } catch (cause) {
+          console.error("Saved air quality:", cause)
+        }
     }
   } catch (cause) {
     console.error("Saved weather:", cause)
@@ -53,7 +128,12 @@ export function createWeather() {
         throw new Error("Cannot create state directory")
       GLib.file_set_contents(
         path,
-        JSON.stringify({ location: location.peek(), response, updatedAt: updatedAt.peek() }) + "\n",
+        JSON.stringify({
+          location: location.peek(),
+          response,
+          airResponse,
+          updatedAt: updatedAt.peek(),
+        }) + "\n",
       )
     } catch (cause) {
       console.error("Saving weather:", cause)
@@ -82,12 +162,34 @@ export function createWeather() {
     const city = location.peek()
     if (!city || stopped) return
     request?.cancel()
+    airRequest?.cancel()
     const pending = (request = new Gio.Cancellable())
+    const airPending = (airRequest = new Gio.Cancellable())
     setBusy(true)
     setError("")
+    const position = `latitude=${city.latitude}&longitude=${city.longitude}&timezone=auto&timeformat=unixtime`
+    // Air quality comes from a separate service. The forecast neither waits for it nor fails with
+    // it, and a failed update keeps the previous reading.
+    get(
+      `https://air-quality-api.open-meteo.com/v1/air-quality?${position}&forecast_days=3&current=${airCurrent}&hourly=european_aqi`,
+      airPending,
+    )
+      .then((data) => {
+        const air = parseAirQuality(data)
+        if (stopped || airPending.is_cancelled()) return
+        setAirQuality(air)
+        airResponse = data
+        save()
+      })
+      .catch((cause) => {
+        if (!stopped && !airPending.is_cancelled()) console.error("Air quality:", cause)
+      })
+      .finally(() => {
+        if (airRequest === airPending) airRequest = undefined
+      })
     try {
       const data = await get(
-        `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}&timezone=auto&timeformat=unixtime&forecast_days=5&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset`,
+        `https://api.open-meteo.com/v1/forecast?${position}&past_days=1&forecast_days=7&past_hours=24&forecast_hours=168&forecast_minutely_15=10&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&current=${forecastCurrent}&minutely_15=precipitation,snowfall&hourly=${forecastHourly}&daily=${forecastDaily}`,
         pending,
       )
       if (stopped || pending.is_cancelled()) return
@@ -149,6 +251,7 @@ export function createWeather() {
     stopped = true
     GLib.Source.remove(timer)
     request?.cancel()
+    airRequest?.cancel()
     searchRequest?.cancel()
     session.abort()
   })
@@ -156,6 +259,7 @@ export function createWeather() {
   return {
     location,
     forecast,
+    airQuality,
     updatedAt,
     busy,
     error,
@@ -170,8 +274,10 @@ export function createWeather() {
       setResults([])
       setLocation(city)
       setForecast(null)
+      setAirQuality(null)
       setUpdatedAt(0)
       response = undefined
+      airResponse = undefined
       save()
       void refresh()
     },

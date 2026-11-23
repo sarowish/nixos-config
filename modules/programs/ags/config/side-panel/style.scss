@@ -60,6 +60,12 @@ window.SidePanel {
     &.icon-button {
       padding: 7px;
       background: transparent;
+      &:hover {
+        background: #{"alpha(@foreground, 0.1)"};
+      }
+      &:active {
+        background: #{"alpha(@accent, 0.18)"};
+      }
     }
     &.primary {
       background: #{"@accent"};
@@ -110,34 +116,230 @@ window.SidePanel {
     color: #{"@accent"};
   }
   .weather-summary {
-    background: transparent;
-    padding: 12px;
-  }
-  .weather-icon {
-    color: #{"@accent"};
+    background: #{"alpha(@foreground, 0.045)"};
+    padding: 16px;
+    &:hover {
+      background: #{"alpha(@foreground, 0.08)"};
+    }
   }
   .temperature {
     font-size: 40px;
     font-weight: 500;
   }
-  .hourly-forecast {
-    font-size: 12px;
-  }
-  .rain-chance {
-    color: #{"mix(@foreground, @accent, 0.5)"};
-    font-size: 10px;
-  }
   .location-result {
-    padding: 8px;
+    padding: 10px;
   }
-  .weather-card button.link {
+  .weather-footer button.link {
     padding: 0;
-    font-size: 10px;
+    font-size: 11px;
     background: transparent;
     color: #{"alpha(@foreground, 0.55)"};
+    &:hover {
+      color: #{"@foreground"};
+    }
   }
   .updated-at {
+    font-size: 11px;
+  }
+  .weather-header {
+    padding: 20px 14px 12px;
+    .panel-title {
+      font-size: 20px;
+    }
+  }
+  .weather-location-search {
+    padding: 0 18px 16px;
+  }
+  .weather-content {
+    padding: 0 16px 20px;
+  }
+  // The scene draws no text: its colour is the background its sky fades into.
+  .weather-scene {
+    color: #{"@background"};
+  }
+  .weather-hero {
+    min-height: 236px;
+    padding: 8px 4px 28px;
+    text-shadow: 0 2px 10px #{"alpha(@background, 0.35)"};
+  }
+  .weather-local-time {
+    font-size: 12px;
+    color: #{"alpha(@foreground, 0.72)"};
+  }
+  .hero-temperature {
+    margin: -6px 0 -10px -4px;
+    font-size: 104px;
+    font-weight: 300;
+    font-feature-settings: "tnum";
+  }
+  .hero-condition {
+    font-size: 21px;
+    font-weight: 500;
+  }
+  .weather-hero-detail {
+    margin-top: 4px;
+    font-size: 13px;
+    font-feature-settings: "tnum";
+    color: #{"alpha(@foreground, 0.78)"};
+  }
+  .weather-section {
+    padding: 14px 16px;
+    border: 1px solid #{"alpha(@foreground, 0.07)"};
+    border-radius: 20px;
+    background: #{"alpha(mix(@background, @foreground, 0.03), 0.78)"};
+  }
+
+  .trend-card {
+    padding: 14px 0 6px;
+
+    .trend-header,
+    .trend-metrics {
+      margin: 0 16px;
+    }
+    .trend-metrics {
+      margin-top: 10px;
+      margin-bottom: 6px;
+    }
+  }
+  // A slim scrollbar that stays slim when hovered or dragged, as in the world clocks.
+  .weather-scroll,
+  .trend-scroll {
+    > undershoot,
+    > overshoot {
+      background: none;
+    }
+    > scrollbar {
+      padding: 0;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+
+      range,
+      trough {
+        border: none;
+        background: transparent;
+        box-shadow: none;
+      }
+      slider {
+        min-width: 4px;
+        min-height: 4px;
+        margin: 0;
+        border: none;
+        border-radius: 4px;
+        background: #{"alpha(@foreground, 0.22)"};
+        box-shadow: none;
+      }
+      &:hover slider,
+      &.hovering slider {
+        background: #{"alpha(@accent, 0.65)"};
+      }
+      &.dragging slider,
+      &:active slider {
+        background: #{"@accent"};
+      }
+    }
+  }
+  .weather-scroll > scrollbar.vertical {
+    margin: 4px 3px;
+    slider {
+      min-height: 32px;
+    }
+  }
+
+  button.trend-metric,
+  .trend-metric > button {
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    background: transparent;
+    border: 1px solid #{"alpha(@foreground, 0.12)"};
+    color: #{"alpha(@foreground, 0.8)"};
+
+    &:hover {
+      background: #{"alpha(@foreground, 0.08)"};
+    }
+    &:checked {
+      border-color: transparent;
+      background: #{"alpha(@accent, 0.22)"};
+      color: #{"@foreground"};
+    }
+  }
+  .trend-metric.more.active > button {
+    border-color: transparent;
+    background: #{"alpha(@accent, 0.22)"};
+    color: #{"@foreground"};
+  }
+  .trend-metric-menu > contents {
+    padding: 6px;
+    border-radius: 14px;
+    background: #{"mix(@background, @foreground, 0.08)"};
+    border: 1px solid #{"alpha(@foreground, 0.1)"};
+  }
+  button.trend-metric-option {
+    padding: 7px 12px;
+    background: transparent;
+    font-size: 13px;
+    &.active {
+      background: #{"alpha(@accent, 0.2)"};
+    }
+  }
+  .trend-chart {
+    color: #{"@foreground"};
+    &:focus-visible {
+      outline: none;
+    }
+  }
+  .weather-tile {
+    padding: 12px 14px 14px;
+  }
+  .tile-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #{"alpha(@foreground, 0.62)"};
+  }
+  .tile-value {
+    font-size: 26px;
+    font-weight: 500;
+    font-feature-settings: "tnum";
+  }
+  .tile-unit {
+    font-size: 13px;
+    color: #{"alpha(@foreground, 0.7)"};
+  }
+  .tile-detail {
+    font-size: 13px;
+    font-feature-settings: "tnum";
+  }
+  .wind-compass {
     font-size: 10px;
+    color: #{"@foreground"};
+  }
+
+  .air-quality-level {
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .pollutant-name {
+    font-size: 12px;
+  }
+  .pollutant-value {
+    font-size: 12px;
+    font-feature-settings: "tnum";
+    color: #{"alpha(@foreground, 0.75)"};
+  }
+  .pollutant-row .weather-meter,
+  .weather-tile .weather-meter {
+    margin: 4px 0;
+  }
+
+  .sky-path,
+  .nowcast-bars {
+    font-size: 11px;
+    font-feature-settings: "tnum";
+    color: #{"@foreground"};
+  }
+  .moon-phase {
+    margin-top: 2px;
   }
   .audio-card {
     .mute-button {
