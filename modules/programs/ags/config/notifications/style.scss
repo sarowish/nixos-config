@@ -1,0 +1,295 @@
+window.NotificationPopups {
+  color: #{"@foreground"};
+  background: transparent;
+  font-family: "Fira Sans Book";
+}
+
+.NotificationCard {
+  color: #{"@foreground"};
+  font-family: "Fira Sans";
+
+  button {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    box-shadow: none;
+    text-shadow: none;
+    &:hover {
+      background: #{"alpha(@foreground, 0.05)"};
+    }
+    &:focus-visible {
+      outline: 2px solid #{"@accent"};
+      outline-offset: 2px;
+    }
+  }
+  .notification-content {
+    &,
+    &:hover,
+    &:active {
+      background: transparent;
+    }
+  }
+  .notification-title {
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .notification-body {
+    font-size: 14px;
+  }
+  .notification-image {
+    border-radius: 9px;
+  }
+  .notification-dismiss {
+    padding: 4px;
+    color: #{"alpha(@foreground, 0.6)"};
+  }
+  .notification-action {
+    padding: 8px 12px;
+    color: #{"@accent"};
+    background: #{"alpha(@accent, 0.12)"};
+    font-size: 12px;
+    &:hover {
+      background: #{"alpha(@accent, 0.2)"};
+    }
+  }
+  .notification-actions,
+  .notification-actions > flowboxchild {
+    padding: 0;
+    background: transparent;
+  }
+  .notification-urgency {
+    color: #{"@urgent"};
+    font-size: 11px;
+  }
+  &.popup-card {
+    padding: 8px;
+    border-radius: 8px;
+    font-family: "Fira Sans Book";
+    font-size: 10.5pt;
+    backdrop-filter: blur(24px);
+    background: #{"alpha(@background, 0.733333)"};
+    border: 2px solid #{"@accent"};
+    .notification-title,
+    .notification-body {
+      color: #eef0f6;
+    }
+    .notification-title {
+      font-size: inherit;
+      font-weight: 700;
+    }
+    .notification-body {
+      font-size: inherit;
+    }
+    .notification-action,
+    .notification-expand,
+    .notification-collapse {
+      padding: 0;
+      font-size: 12px;
+      color: #{"@accent"};
+      background: transparent;
+      &:hover,
+      &:active {
+        background: transparent;
+      }
+      &:hover label {
+        text-decoration-line: underline;
+      }
+    }
+    .notification-dismiss {
+      padding: 0;
+      min-width: 14px;
+      min-height: 18px;
+      &:hover,
+      &:active {
+        color: #{"@foreground"};
+        background: transparent;
+      }
+    }
+    &.critical {
+      border-color: #{"@urgent"};
+    }
+  }
+}
+
+window.SidePanel {
+  .NotificationCard {
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid #{"alpha(@foreground, 0.07)"};
+    background: #{"alpha(@foreground, 0.03)"};
+  }
+  .notification-entry-time {
+    font-size: 11px;
+    font-weight: 400;
+    color: #{"alpha(@foreground, 0.5)"};
+  }
+  .notification-section {
+    padding: 16px;
+  }
+  .notification-heading {
+    padding: 0;
+    min-height: 28px;
+    border-radius: 4px;
+    background: transparent;
+    &:hover,
+    &:active {
+      background: transparent;
+    }
+    .notification-heading-arrow {
+      color: #{"alpha(@foreground, 0.65)"};
+    }
+    &:hover .notification-heading-arrow {
+      color: #{"@accent"};
+    }
+  }
+  .notification-total,
+  .notification-count {
+    font-size: 11px;
+    font-weight: 400;
+    color: #{"@accent"};
+  }
+  .notification-clear {
+    padding: 5px 3px;
+    background: transparent;
+    font-size: 12px;
+    color: #{"alpha(@foreground, 0.6)"};
+    &:hover,
+    &:active {
+      background: transparent;
+    }
+    &:hover {
+      color: #{"@foreground"};
+    }
+    &:disabled {
+      color: #{"alpha(@foreground, 0.27)"};
+      opacity: 1;
+    }
+  }
+  .notification-toolbar .notification-clear {
+    padding: 0;
+    min-height: 28px;
+  }
+  .notification-dnd {
+    min-height: 28px;
+    font-size: 12px;
+    color: #{"alpha(@foreground, 0.8)"};
+  }
+  .notification-dnd-switch {
+    min-width: 28px;
+    min-height: 16px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #{"alpha(@foreground, 0.11)"};
+    border-radius: 12px;
+    background: #{"alpha(@foreground, 0.13)"};
+    box-shadow: none;
+    image {
+      -gtk-icon-size: 1px;
+      opacity: 0;
+    }
+    slider {
+      min-width: 12px;
+      min-height: 12px;
+      margin: 2px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: #{"alpha(@foreground, 0.77)"};
+      box-shadow: none;
+    }
+    &:checked {
+      background: #{"@accent"};
+      border-color: #{"@accent"};
+      slider {
+        background: #{"mix(@background, @foreground, 0.06)"};
+      }
+    }
+  }
+  .notification-group-toggle {
+    padding: 2px 0;
+    background: transparent;
+    font-size: 12px;
+    &:hover,
+    &:active {
+      background: transparent;
+    }
+    .notification-app-name {
+      font-weight: 500;
+    }
+  }
+  .notification-group-expand {
+    padding: 0;
+    min-height: 12px;
+    color: #{"alpha(@foreground, 0.5)"};
+    background: transparent;
+    &:hover,
+    &:active {
+      color: #{"@foreground"};
+      background: transparent;
+    }
+  }
+  .notification-empty {
+    padding: 20px 0;
+    color: #{"alpha(@foreground, 0.6)"};
+  }
+  .notification-scroller scrollbar.vertical {
+    min-width: 6px;
+    padding: 0;
+    margin-left: 6px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+
+    range,
+    trough {
+      min-width: 6px;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+    }
+    slider {
+      min-width: 6px;
+      min-height: 24px;
+      margin: 0;
+      border: none;
+      border-radius: 4px;
+      background: #{"alpha(@foreground, 0.2)"};
+      box-shadow: none;
+    }
+    &:hover slider {
+      background: #{"alpha(@accent, 0.65)"};
+    }
+    &:active slider {
+      background: #{"@accent"};
+    }
+  }
+  .notification-page-toolbar {
+    margin: 0 22px 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #{"alpha(@foreground, 0.12)"};
+  }
+  .notification-page-list {
+    padding: 0 22px 24px;
+  }
+  .NotificationCard .notification-content {
+    padding: 0;
+    background: transparent;
+  }
+  .NotificationCard .notification-expand {
+    padding: 0;
+    font-size: 12px;
+    color: #{"@accent"};
+    background: transparent;
+    &:hover,
+    &:active {
+      background: transparent;
+    }
+    &:hover label {
+      text-decoration-line: underline;
+    }
+  }
+}

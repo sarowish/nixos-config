@@ -15,6 +15,8 @@ import type { ShutdownSchedule } from "../services/power-state"
 import { registerOverlay } from "../widgets/overlays"
 import { texturePixels } from "./texture-pixels"
 import style from "../style.scss"
+import { notificationFixture } from "./notification-fixture"
+import { createNotificationPopups } from "../notifications/NotificationPopups"
 
 const wait = (ms: number) => new Promise<void>((resolve) => timeout(ms, resolve))
 function check(value: unknown, message: string) {
@@ -100,11 +102,14 @@ app.start({
   instanceName: "side-panel-smoke",
   css: style,
   async main() {
+    GLib.log_set_always_fatal(GLib.LogLevelFlags.LEVEL_ERROR | GLib.LogLevelFlags.LEVEL_CRITICAL)
     // Keep the native cursor visible for the rendered height checks.
     Gtk.Settings.get_default()!.gtk_cursor_blink = false
     let dispose = () => {}
     try {
       let panel!: ReturnType<typeof createSidePanel>
+      let notificationPopups!: ReturnType<typeof createNotificationPopups>
+      let fixture!: ReturnType<typeof notificationFixture>
       let setForecast!: (value: Forecast | null) => void
       let setLocation!: (value: WeatherLocation | null) => void
       let setWeatherUpdatedAt!: (value: number) => void
@@ -158,9 +163,47 @@ app.start({
           search: async () => {},
           select: () => {},
         }
+        fixture = notificationFixture()
+        notificationPopups = createNotificationPopups(fixture.notifications)
+        fixture.state.receive(
+          {
+            id: 1,
+            app: "Panel smoke test",
+            desktopEntry: "",
+            icon: "",
+            image: "",
+            summary: "Existing critical notification",
+            body: "Keep this popup beside the panel.",
+            timestamp: Date.now(),
+            critical: true,
+            transient: false,
+            timeout: 0,
+            actions: [],
+          },
+          0,
+        )
+        const historyTemplate = fixture.notifications.snapshot.peek().history[0]
+        fixture.state.setDnd(true)
+        for (let id = 2; id <= 11; id++)
+          fixture.state.receive(
+            {
+              ...historyTemplate,
+              id,
+              app: "History layout test",
+              summary: `Retained message ${id} with a long title that must wrap within its card`,
+              body: "Messages from the same app should use the available panel space.",
+              timestamp: GLib.DateTime.new_local(2026, 11, 28, 14, id, 0).to_unix() * 1000,
+              critical: false,
+            },
+            0,
+          )
+        fixture.state.setDnd(false)
         panel = createSidePanel({
           power,
           weather,
+          notifications: fixture.notifications,
+          onGeometry: notificationPopups.setPanelGeometry,
+          popupBounds: notificationPopups.bounds,
           volumeOsd: createVolumeOsd(),
           focusedOutput: () => undefined,
           openWallpapers: (monitor) => {
@@ -171,6 +214,7 @@ app.start({
       })
 
       const window = app.get_window("panel") as Astal.Window
+      const popupWindow = app.get_window("notification-popups") as Astal.Window
       // Cursor snapshots need the output that actually receives keyboard focus.
       let activeMonitor: Gdk.Monitor | undefined
       for (const monitor of app.get_monitors()) {
@@ -189,10 +233,162 @@ app.start({
           `Panel overflowed its intended width: ${window.get_width()}`,
         )
         check(window.margin_right === 0, "Panel did not finish sliding in")
+        const historyGroup = widgets(window).find(
+          (widget) =>
+            widget.has_css_class("notification-group") &&
+            widgets(widget).some(
+              (child) => child instanceof Gtk.Label && child.label === "History layout test",
+            ),
+        )!
+        const mappedCards = () =>
+          widgets(historyGroup).filter(
+            (widget) => widget.has_css_class("NotificationCard") && widget.get_mapped(),
+          ).length
+        check(mappedCards() === 10, "App groups must initially expose their retained notifications")
+        const historyCards = widgets(historyGroup).filter((widget) =>
+          widget.has_css_class("NotificationCard"),
+        )
+        const timestamps = historyCards.map(
+          (card) =>
+            widgets(card).find((widget) =>
+              widget.has_css_class("notification-entry-time"),
+            ) as Gtk.Label,
+        )
+        check(
+          timestamps[0]?.label === "14:11" && timestamps[1]?.label === "14:10",
+          "Each history card must show its own local receipt time",
+        )
+        const firstCard = historyCards[0]
+        const title = widgets(firstCard).find((widget) =>
+          widget.has_css_class("notification-title"),
+        ) as Gtk.Label
+        const [, titleBounds] = title.compute_bounds(firstCard)
+        const [, timeBounds] = timestamps[0].compute_bounds(firstCard)
+        check(
+          titleBounds.get_width() > 0 &&
+            timeBounds.get_x() >= titleBounds.get_x() + titleBounds.get_width(),
+          "Long titles must leave a separate, non-overlapping timestamp column",
+        )
+        check(
+          timeBounds.get_x() + timeBounds.get_width() <= firstCard.get_width(),
+          "Timestamps must remain inside their card",
+        )
+        const preview = widgets(window).find((widget) =>
+          widget.has_css_class("notification-preview"),
+        ) as Gtk.ScrolledWindow
+        check(
+          preview.vadjustment.upper > preview.vadjustment.page_size,
+          "Long app groups must scroll within the available height",
+        )
+        const section = widgets(window).find((widget) =>
+          widget.has_css_class("notification-section"),
+        )!
+        const heading = widgets(section).find((widget) =>
+          widget.has_css_class("notification-heading"),
+        )!
+        const total = widgets(heading).find((widget) =>
+          widget.has_css_class("notification-total"),
+        ) as Gtk.Label
+        const sectionTitle = widgets(heading).find((widget) =>
+          widget.has_css_class("section-title"),
+        )!
+        const [, sectionTitleBounds] = sectionTitle.compute_bounds(heading)
+        const [, totalBounds] = total.compute_bounds(heading)
+        const countGap =
+          totalBounds.get_x() - sectionTitleBounds.get_x() - sectionTitleBounds.get_width()
+        check(
+          total.visible && total.label === "11" && countGap >= 0 && countGap <= 12,
+          "The notification total must appear beside the title within the clickable header",
+        )
+        const powerSection = widgets(window).find((widget) =>
+          widget.has_css_class("power-section"),
+        )!
+        const [, sectionBounds] = section.compute_bounds(window)
+        const [, powerBounds] = powerSection.compute_bounds(window)
+        const gap = powerBounds.get_y() - sectionBounds.get_y() - sectionBounds.get_height()
+        check(
+          gap >= 0 && gap <= 24,
+          `History must extend to the power footer without overlapping it: gap=${gap}, preview=${preview.get_height()}, monitor=${monitor.get_geometry().height}`,
+        )
+        const groupToggle = widgets(historyGroup).find(
+          (widget) =>
+            widget instanceof Gtk.Button && widget.has_css_class("notification-group-toggle"),
+        ) as Gtk.Button
+        const groupExpand = widgets(historyGroup).find(
+          (widget) =>
+            widget instanceof Gtk.Button && widget.has_css_class("notification-group-expand"),
+        ) as Gtk.Button
+        check(
+          groupExpand.get_mapped() &&
+            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-up-symbolic",
+          "Expanded groups must offer an upward collapse chevron",
+        )
+        groupToggle.emit("clicked")
+        await wait(30)
+        check(mappedCards() === 1, "App groups must still support manual collapse")
+        check(
+          groupExpand.get_mapped() &&
+            groupExpand.get_height() <= 16 &&
+            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-down-symbolic",
+          "Collapsed groups must expose a compact expansion control",
+        )
+        const [, iconBounds] = groupExpand.get_child()!.compute_bounds(historyGroup)
+        const [, cardBounds] = firstCard.compute_bounds(historyGroup)
+        check(
+          Math.abs(
+            iconBounds.get_x() +
+              iconBounds.get_width() / 2 -
+              cardBounds.get_x() -
+              cardBounds.get_width() / 2,
+          ) <= 1,
+          "The group expansion chevron must be centered beneath the notification",
+        )
+        groupExpand.emit("clicked")
+        await wait(30)
+        check(
+          mappedCards() === 10 &&
+            groupExpand.get_mapped() &&
+            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-up-symbolic",
+          "The bottom chevron must reopen the group and switch to collapse",
+        )
+        groupExpand.emit("clicked")
+        await wait(30)
+        check(mappedCards() === 1, "The upward chevron must collapse the group")
+        groupExpand.emit("clicked")
+        await wait(30)
+        const singleGroup = widgets(window).find(
+          (widget) =>
+            widget.has_css_class("notification-group") &&
+            widgets(widget).some(
+              (child) => child instanceof Gtk.Label && child.label === "Panel smoke test",
+            ),
+        )!
+        const singleToggle = widgets(singleGroup).find(
+          (widget) =>
+            widget instanceof Gtk.Button && widget.has_css_class("notification-group-toggle"),
+        ) as Gtk.Button
+        singleToggle.emit("clicked")
+        await wait(30)
+        check(
+          !widgets(singleGroup).some(
+            (widget) => widget.has_css_class("notification-group-expand") && widget.get_mapped(),
+          ),
+          "A single notification must never suggest hidden entries",
+        )
+        singleToggle.emit("clicked")
+        if (popupWindow.gdkmonitor === monitor)
+          check(
+            popupWindow.margin_right === window.get_width() + 12,
+            "An existing popup must move beside the panel",
+          )
         if (window.is_active) activeMonitor = monitor
         panel.toggle(monitor)
         await wait(300)
         check(!window.visible, "Toggle did not close the panel")
+        check(
+          popupWindow.margin_right === 12,
+          "Closing the panel must return existing popups to the screen edge",
+        )
       }
       const monitor = activeMonitor ?? app.get_monitors()[0]
       check(monitor, "No Wayland monitor is available")
@@ -231,6 +427,72 @@ app.start({
         "Stale weather should refresh once after the panel finishes sliding in",
       )
       check(window.get_width() <= 440, "Loaded weather or schedule stretched the panel")
+      const notificationSection = widgets(window).find((widget) =>
+        widget.has_css_class("notification-section"),
+      )!
+      const dndSwitches = widgets(window).filter(
+        (widget): widget is Gtk.Switch =>
+          widget instanceof Gtk.Switch && widget.has_css_class("notification-dnd-switch"),
+      )
+      check(dndSwitches.length === 2, "Each notification view must offer a native DND switch")
+      dndSwitches[0].active = true
+      check(
+        fixture.notifications.dnd.peek() && dndSwitches.every((toggle) => toggle.active),
+        "Changing the DND switch must update the service and the other view",
+      )
+      fixture.notifications.toggleDnd()
+      check(
+        !fixture.notifications.dnd.peek() && dndSwitches.every((toggle) => !toggle.active),
+        "External DND changes must update both switches without toggling the service again",
+      )
+      const expandNotifications = widgets(notificationSection).find(
+        (widget) => widget instanceof Gtk.Button && widget.tooltip_text === "Open notifications",
+      ) as Gtk.Button
+      expandNotifications.emit("clicked")
+      await wait(300)
+      const notificationPage = widgets(window).find((widget) =>
+        widget.has_css_class("notification-page"),
+      )!
+      check(notificationPage.get_mapped(), "Expanding notifications should open the dedicated page")
+      check(
+        !widgets(window).some(
+          (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
+        ),
+        "The notification page must replace the power controls too",
+      )
+      const [pagePlaced, pageBounds] = notificationPage.compute_bounds(window)
+      check(
+        pagePlaced && pageBounds.get_y() + pageBounds.get_height() >= window.get_height() - 1,
+        "The notification page must extend to the bottom of the side panel",
+      )
+      const backToControls = widgets(notificationPage).find(
+        (widget) => widget instanceof Gtk.Button && widget.tooltip_text === "Back to controls",
+      ) as Gtk.Button
+      backToControls.emit("clicked")
+      await wait(300)
+      check(
+        notificationSection.get_mapped() &&
+          widgets(window).some(
+            (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
+          ),
+        "Returning to controls must restore notifications and power controls",
+      )
+      expandNotifications.emit("clicked")
+      await wait(300)
+      panel.close(true)
+      panel.toggle(monitor)
+      await wait(300)
+      check(!notificationPage.get_mapped(), "Reopening the panel must return to combined controls")
+      check(
+        notificationSection.get_mapped(),
+        "The combined view must restore the notification section",
+      )
+      check(
+        widgets(window).some(
+          (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
+        ),
+        "Reopening the combined view must restore the power controls",
+      )
       const all = widgets(window)
       const outputs = all.find((widget) => widget.has_css_class("audio-outputs"))!
       const outputSelector = all.find(
@@ -530,6 +792,31 @@ app.start({
       check(
         window.get_width() <= 440,
         "Duration controls stretched the panel beyond its intended width",
+      )
+      const totals = widgets(window).filter((widget) =>
+        widget.has_css_class("notification-total"),
+      ) as Gtk.Label[]
+      const clearButtons = widgets(window).filter(
+        (widget): widget is Gtk.Button =>
+          widget instanceof Gtk.Button && widget.label === "Clear all",
+      )
+      check(
+        clearButtons.length === 2 && clearButtons.every((button) => button.sensitive),
+        "Both notification views must allow clearing retained history",
+      )
+      const retained = fixture.notifications.snapshot.peek().history[0]
+      clearButtons[0].emit("clicked")
+      check(
+        fixture.notifications.snapshot.peek().history.length === 0 &&
+          totals.every((total) => !total.visible) &&
+          clearButtons.every((button) => !button.sensitive),
+        "Clearing the last entry must hide zero totals and disable Clear all in both views",
+      )
+      fixture.state.receive({ ...retained, id: 12, critical: false }, 0)
+      check(
+        totals.every((total) => total.visible && total.label === "1") &&
+          clearButtons.every((button) => button.sensitive),
+        "New history must restore the total and enable Clear all after the empty state",
       )
       const wallpaper = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("wallpaper-shortcut"),

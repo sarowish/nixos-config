@@ -1,5 +1,5 @@
 import app from "ags/gtk4/app"
-import { createEffect, createState, onCleanup } from "ags"
+import { createEffect, createState, onCleanup, type Accessor } from "ags"
 import { Astal, Gdk, Gtk } from "ags/gtk4"
 import { interval } from "ags/time"
 import GLib from "gi://GLib?version=2.0"
@@ -10,6 +10,10 @@ import { registerOverlay } from "../widgets/overlays"
 import WeatherCard from "./WeatherCard"
 import AudioControls from "./AudioControls"
 import PowerControls from "./PowerControls"
+import type { Notifications } from "../services/notifications"
+import { NotificationPage, NotificationSection } from "../notifications/NotificationHistory"
+import Cairo from "cairo"
+import type { PopupBounds } from "../notifications/NotificationPopups"
 
 export function createSidePanel({
   power,
@@ -17,16 +21,23 @@ export function createSidePanel({
   volumeOsd,
   focusedOutput,
   openWallpapers,
+  notifications,
+  onGeometry = () => {},
+  popupBounds,
 }: {
   power: ReturnType<typeof createPower>
   weather: ReturnType<typeof createWeather>
   volumeOsd: ReturnType<typeof createVolumeOsd>
   focusedOutput: () => string | undefined
   openWallpapers: (monitor: Gdk.Monitor) => void
+  notifications: Notifications
+  onGeometry?: (monitor: Gdk.Monitor | null, width: number) => void
+  popupBounds?: Accessor<PopupBounds | null>
 }) {
   const [monitor, setMonitor] = createState<Gdk.Monitor | null>(null)
   const open = monitor((value) => value !== null)
   const [now, setNow] = createState(Date.now())
+  const [page, setPage] = createState<"controls" | "notifications">("controls")
   let progress = 0
   let target = 0
   let from = 0
@@ -52,6 +63,34 @@ export function createSidePanel({
   outside.connect("pressed", () => close())
   backdrop.add_controller(outside)
   backdrop.set_child(new Gtk.Box({ hexpand: true, vexpand: true }))
+  // A newly mapped full-screen backdrop can stack above an existing popup.
+  // Leave its rectangle out of the input region so it stays clickable without
+  // changing overlay layers or unmapping the popup during the panel animation.
+  function updateBackdropInput() {
+    const output = monitor.peek()
+    const surface = backdrop.get_surface()
+    if (!output || !surface) return
+    const screen = output.get_geometry()
+    const region = new Cairo.Region()
+    region.unionRectangle({ x: 0, y: 0, width: screen.width, height: screen.height })
+    const popup = popupBounds?.peek()
+    if (popup?.monitor === output)
+      region.subtractRectangle({ x: popup.x, y: popup.y, width: popup.width, height: popup.height })
+    surface.set_input_region(region)
+  }
+  let disconnectBackdropLayout: (() => void) | undefined
+  const backdropRealized = backdrop.connect_after("realize", () => {
+    disconnectBackdropLayout?.()
+    const surface = backdrop.get_surface()!
+    const layout = surface.connect_after("layout", updateBackdropInput)
+    disconnectBackdropLayout = () => surface.disconnect(layout)
+    updateBackdropInput()
+  })
+  createEffect(() => {
+    monitor()
+    popupBounds?.()
+    updateBackdropInput()
+  })
 
   const closeButton = (
     <button class="icon-button" tooltipText="Close panel (Escape)" onClicked={() => close()}>
@@ -63,8 +102,8 @@ export function createSidePanel({
       <PowerControls power={power} now={now} open={open} onClose={close} />
     </scrolledwindow>
   ) as Gtk.ScrolledWindow
-  const content = (
-    <box class="panel-content" orientation={Gtk.Orientation.VERTICAL}>
+  const controls = (
+    <box orientation={Gtk.Orientation.VERTICAL} vexpand>
       <box class="panel-header" spacing={12}>
         <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={3}>
           <label class="panel-title" xalign={0} label="Control center" />
@@ -81,7 +120,7 @@ export function createSidePanel({
         {closeButton}
       </box>
       <scrolledwindow class="panel-main" vexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
-        <box orientation={Gtk.Orientation.VERTICAL} spacing={16}>
+        <box orientation={Gtk.Orientation.VERTICAL} spacing={16} vexpand>
           <WeatherCard weather={weather} now={now} />
           <button
             class="wallpaper-shortcut"
@@ -101,9 +140,39 @@ export function createSidePanel({
             </box>
           </button>
           <AudioControls />
+          <NotificationSection
+            notifications={notifications}
+            onExpand={() => setPage("notifications")}
+          />
         </box>
       </scrolledwindow>
       {powerScroll}
+    </box>
+  ) as Gtk.Box
+  const pages = new Gtk.Stack({
+    hexpand: true,
+    vexpand: true,
+    hhomogeneous: false,
+    vhomogeneous: false,
+    transition_type: Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
+    transition_duration: 220,
+  })
+  pages.add_named(controls, "controls")
+  pages.add_named(
+    NotificationPage({
+      notifications,
+      onBack: () => setPage("controls"),
+      onClose: () => close(),
+    }) as Gtk.Widget,
+    "notifications",
+  )
+  createEffect(() => {
+    pages.visible_child_name = page()
+    notifications.setExpanded(open() && page() === "notifications")
+  })
+  const content = (
+    <box class="panel-content" orientation={Gtk.Orientation.VERTICAL}>
+      {pages}
     </box>
   ) as Gtk.Box
   const window = new Astal.Window({
@@ -144,10 +213,13 @@ export function createSidePanel({
       const elapsed = Math.min(1, (now - started) / 200_000)
       progress = from + (target - from) * (1 - (1 - elapsed) ** 3)
       window.margin_right = Math.round((1 - progress) * (1 - width))
+      onGeometry(window.gdkmonitor, Math.max(0, width + window.margin_right))
       if (elapsed < 1) return true
       tick = undefined
-      if (!target) window.set_visible(false)
-      else {
+      if (!target) {
+        window.set_visible(false)
+        onGeometry(null, 0)
+      } else {
         // Let the final animation frame paint before initializing weather networking.
         weatherRefresh = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
           weatherRefresh = undefined
@@ -177,11 +249,13 @@ export function createSidePanel({
       tick = undefined
       progress = target = 0
       window.set_visible(false)
+      onGeometry(null, 0)
     } else animate(0)
   }
 
   function show(output: Gdk.Monitor) {
     dismissOthers()
+    setPage("controls")
     window.gdkmonitor = output
     backdrop.gdkmonitor = output
     const geometry = output.get_geometry()
@@ -190,6 +264,7 @@ export function createSidePanel({
     powerScroll.max_content_height = Math.floor(geometry.height * 0.6)
     window.set_default_size(width, 0)
     window.margin_right = Math.round((1 - progress) * (1 - width))
+    onGeometry(output, Math.max(0, width + window.margin_right))
     content.sensitive = true
     window.keymode = Astal.Keymode.EXCLUSIVE
     setMonitor(output)
@@ -215,7 +290,11 @@ export function createSidePanel({
   })
   onCleanup(() => {
     monitors.disconnect(changed)
+    backdrop.disconnect(backdropRealized)
+    disconnectBackdropLayout?.()
     volumeOsd.setPanelVisible(false)
+    notifications.setExpanded(false)
+    onGeometry(null, 0)
     cancelWeatherRefresh()
     if (tick !== undefined) window.remove_tick_callback(tick)
     window.destroy()

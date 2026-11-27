@@ -6,7 +6,6 @@ blur {
 }
 
 layer-rule {
-    match namespace="notifications"
     match namespace="rofi"
     background-effect {
         blur true

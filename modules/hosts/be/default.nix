@@ -51,7 +51,6 @@ in
       homeManager.imv
       homeManager.jujutsu
       homeManager.librewolf
-      homeManager.mako
       homeManager.mpd
       homeManager.mpv
       homeManager.neovim

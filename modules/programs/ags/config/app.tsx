@@ -14,6 +14,8 @@ import { createWallpaperPicker } from "./wallpaper/WallpaperPicker"
 import { createPower } from "./services/power"
 import { createWeather } from "./services/weather"
 import { createSidePanel } from "./side-panel/SidePanel"
+import { createNotifications } from "./services/notifications"
+import { createNotificationPopups } from "./notifications/NotificationPopups"
 import style from "./style.scss"
 
 const themePath = `${GLib.get_user_config_dir()}/ags-theme.css`
@@ -60,6 +62,8 @@ app.start({
       volumeOsd: createVolumeOsd(),
       worldClocks: createWorldClocks(),
     }
+    const notifications = createNotifications()
+    const notificationPopups = createNotificationPopups(notifications)
 
     const focusedOutput = () =>
       services.niri.state.peek().workspaces.find((workspace) => workspace.is_focused)?.output ??
@@ -76,6 +80,9 @@ app.start({
           volumeOsd: services.volumeOsd,
           focusedOutput,
           openWallpapers: (monitor) => wallpaperPicker?.open(monitor),
+          notifications,
+          onGeometry: notificationPopups.setPanelGeometry,
+          popupBounds: notificationPopups.bounds,
         }),
       ))
       panel.toggle(monitor)

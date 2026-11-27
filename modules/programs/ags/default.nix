@@ -9,6 +9,7 @@ let
     [
       wireplumber
       tray
+      notifd
       pkgs.mpc
       pkgs.nodejs
       pkgs.libsoup_3
