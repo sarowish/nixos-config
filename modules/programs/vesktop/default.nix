@@ -36,6 +36,12 @@
     {
       home.packages = [ vesktopWithByedpi ];
 
+      # Vesktop's atomic saves replace these symlinks with regular files.
+      home.file = {
+        "${config.programs.nixcord.vesktop.configDir}/settings.json".force = true;
+        "${config.programs.nixcord.vesktop.configDir}/settings/settings.json".force = true;
+      };
+
       imports = [ inputs.nixcord.homeModules.nixcord ];
 
       programs.nixcord = {
