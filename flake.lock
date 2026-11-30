@@ -21,6 +21,26 @@
         "type": "github"
       }
     },
+    "antigravity-cli": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795930010,
+        "narHash": "sha256-Xzegfhmf3EFiQGUgO2l1xCo4yOgopl2mtAChK8UcRg8=",
+        "owner": "xsen",
+        "repo": "antigravity-cli-nix",
+        "rev": "afb82cd2cfe3f5b99e4181e62bcf31685f4b5446",
+        "type": "github"
+      },
+      "original": {
+        "owner": "xsen",
+        "repo": "antigravity-cli-nix",
+        "type": "github"
+      }
+    },
     "aquamarine": {
       "inputs": {
         "hyprutils": [
@@ -1231,6 +1251,7 @@
     "root": {
       "inputs": {
         "ags": "ags",
+        "antigravity-cli": "antigravity-cli",
         "bawa": "bawa",
         "claude-code": "claude-code",
         "codex": "codex",

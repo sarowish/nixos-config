@@ -67,6 +67,10 @@
     nix-t3code.url = "github:limwa/nix-t3code";
     codex.url = "github:sadjow/codex-cli-nix";
     claude-code.url = "github:sadjow/claude-code-nix";
+    antigravity-cli = {
+      url = "github:xsen/antigravity-cli-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
