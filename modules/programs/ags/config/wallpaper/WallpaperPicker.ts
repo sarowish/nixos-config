@@ -9,7 +9,6 @@ import { createWallpapers } from "../services/wallpapers"
 import { createAccentPreview } from "../services/accent-preview"
 import { createWallpaperImages, type WallpaperAnalysis } from "../services/wallpaper-images"
 import PopupWindow from "../widgets/PopupWindow"
-import { registerOverlay } from "../widgets/overlays"
 import { createWallpaperPreview } from "./WallpaperPreview"
 import {
   contrastLabel,
@@ -21,12 +20,6 @@ import {
   type WallpaperOutput,
 } from "../services/wallpaper-colors"
 
-const allEdges =
-  Astal.WindowAnchor.TOP |
-  Astal.WindowAnchor.BOTTOM |
-  Astal.WindowAnchor.LEFT |
-  Astal.WindowAnchor.RIGHT
-
 const contrastColors = {
   Good: "#a6e3a1",
   Fair: "#fae3b0",
@@ -35,6 +28,7 @@ const contrastColors = {
 }
 
 const previewLoading = "Loading fullscreen preview…"
+const slideOffset = 24
 
 function label(text = "", className = "") {
   return new Gtk.Label({ label: text, xalign: 0, css_classes: className ? [className] : [] })
@@ -58,13 +52,14 @@ function hideScreenPicker(widget: Gtk.Widget) {
 
 export function createWallpaperPicker(css: string, focusedOutput: () => string | undefined) {
   const overlayGroup = Symbol("wallpaper")
-  const dismissOthers = registerOverlay(() => {
-    if (window.visible || preview || openingPreview) hide()
-  }, overlayGroup)
+  const [open, setOpen] = createState(false)
   const wallpapers = createWallpapers()
   const theme = createAccentPreview(css)
   const images = createWallpaperImages()
   const saved = wallpapers.browsing
+  let targetMonitor: Gdk.Monitor | undefined
+  let cardSize = { width: 740, height: 400 }
+  let pendingRefresh: (() => void) | undefined
   let selected = saved.selected
   let accent = theme.colors().accent
   let target = "DP-1"
@@ -91,26 +86,6 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   let focusedColor: AccentSuggestion | undefined
   const swatches: { color: AccentSuggestion; widget: Gtk.Button }[] = []
 
-  const window = new Astal.Window({
-    name: "wallpaper",
-    namespace: "ags-wallpaper-picker",
-    css_classes: ["WallpaperPicker"],
-    layer: Astal.Layer.OVERLAY,
-    anchor: Astal.WindowAnchor.NONE,
-    exclusivity: Astal.Exclusivity.IGNORE,
-    keymode: Astal.Keymode.EXCLUSIVE,
-  })
-  app.add_window(window)
-  const backdrop = new Astal.Window({
-    name: "wallpaper-backdrop",
-    namespace: "ags-popup-backdrop",
-    css_classes: ["PopupBackdrop"],
-    layer: Astal.Layer.OVERLAY,
-    anchor: allEdges,
-    exclusivity: Astal.Exclusivity.IGNORE,
-    keymode: Astal.Keymode.NONE,
-  })
-  app.add_window(backdrop)
   const card = new Gtk.Box({
     orientation: Gtk.Orientation.VERTICAL,
     spacing: 13,
@@ -120,7 +95,6 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     valign: Gtk.Align.CENTER,
     vexpand: false,
   })
-  window.set_child(card)
   const heading = new Gtk.Box({ spacing: 8 })
   heading.append(new Gtk.Image({ icon_name: "folder-pictures-symbolic", pixel_size: 16 }))
   const folderLabel = label("Pictures / Wallpapers", "heading")
@@ -151,7 +125,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     cancel?: Gio.Cancellable
   }
   const cells = new Map<Gtk.ListItem, Cell>()
-  factory.connect("setup", (_factory, item: Gtk.ListItem) => {
+  const factorySetup = factory.connect("setup", (_factory, item: Gtk.ListItem) => {
     const picture = new Gtk.Picture({
       width_request: 204,
       height_request: 115,
@@ -182,7 +156,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     cell.badge.label = names.join(", ")
     cell.badge.visible = names.length > 0
   }
-  factory.connect("bind", (_factory, item: Gtk.ListItem) => {
+  const factoryBind = factory.connect("bind", (_factory, item: Gtk.ListItem) => {
     const cell = cells.get(item)!
     cell.cancel?.cancel()
     const path = (item.get_item() as Gtk.StringObject).string
@@ -194,7 +168,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     item.get_child()!.tooltip_text = path
     updateBadge(cell)
   })
-  factory.connect("unbind", (_factory, item: Gtk.ListItem) => {
+  const factoryUnbind = factory.connect("unbind", (_factory, item: Gtk.ListItem) => {
     const cell = cells.get(item)!
     cell.cancel?.cancel()
     cell.picture.paintable = null
@@ -202,7 +176,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     cell.requested = ""
     thumbnailRevision++
   })
-  factory.connect("teardown", (_factory, item: Gtk.ListItem) => {
+  const factoryTeardown = factory.connect("teardown", (_factory, item: Gtk.ListItem) => {
     cells.get(item)?.cancel?.cancel()
     cells.delete(item)
   })
@@ -234,7 +208,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   card.append(scroller)
   let lastViewport = ""
   function updateThumbnails() {
-    if (!window.visible) return
+    if (!open.peek() || !popup.window.visible) return
     const height = scroller.get_height()
     const viewport = `${thumbnailRevision}:${scroller.vadjustment.value}:${scroller.vadjustment.upper}:${height}:${scroller.get_width()}`
     if (!height || viewport === lastViewport) return
@@ -488,7 +462,6 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   )
   const monitorActions = new Gio.SimpleActionGroup()
   monitorActions.add_action(monitorAction)
-  window.insert_action_group("wallpaper", monitorActions)
   const monitorMenu = new Gtk.PopoverMenu({
     menu_model: monitorChoices,
     has_arrow: false,
@@ -516,6 +489,33 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   const [statusMessage, setStatus] = createState("")
   status.wrap = true
   card.append(status)
+
+  const popup = PopupWindow({
+    name: "wallpaper-picker",
+    className: "WallpaperPicker",
+    overlayGroup,
+    child: card,
+    open,
+    duration: 220,
+    closeDuration: 200,
+    onClose: () => hide(),
+    canDismiss: () => !colorOpen.peek() && !monitorMenu.visible,
+    onOpenSettled: () => {
+      const refresh = pendingRefresh
+      pendingRefresh = undefined
+      refresh?.()
+    },
+    size: () => cardSize,
+    place(width, height, progress) {
+      const monitor = targetMonitor
+      if (!monitor || !monitors().includes(monitor)) return
+      const geometry = monitor.get_geometry()
+      const x = Math.max(0, Math.round((geometry.width - width) / 2))
+      const y = Math.max(0, Math.round((geometry.height - height) / 2))
+      return { monitor, x, y: y + slideOffset * (1 - progress) }
+    },
+  })
+  popup.window.insert_action_group("wallpaper", monitorActions)
 
   function monitors() {
     return app.get_monitors()
@@ -811,7 +811,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     if (openingPreview || preview) endPreview(false)
     selected = path
     remember()
-    if (window.visible) void analyze()
+    if (open.peek()) void analyze()
     updateButtons()
   }
   function renderFiles() {
@@ -851,7 +851,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     remember()
   })
   scroller.vadjustment.connect("value-changed", () => {
-    if (window.visible && loaded && !restoringScroll) {
+    if (open.peek() && loaded && !restoringScroll) {
       scroll = scroller.vadjustment.value
       remember()
     }
@@ -871,9 +871,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const previous = preview
     preview = undefined
     previous?.dispose()
-    if (previous && showPicker) {
-      backdrop.present()
-      window.present()
+    if (previous && showPicker && popup.showImmediate()) {
+      setOpen(true)
       previewButton.grab_focus()
     }
     updateButtons()
@@ -897,7 +896,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
         Math.max(geometry.width, geometry.height) * monitor.get_scale_factor(),
         cancel,
       )
-      if (cancel.is_cancelled()) return
+      if (cancel.is_cancelled() || !open.peek()) return
       preview = createWallpaperPreview({
         monitor,
         bar,
@@ -932,8 +931,9 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
         onLoadingChanged: updateButtons,
       })
       preview.present()
-      backdrop.visible = false
-      window.visible = false
+      pendingRefresh = undefined
+      popup.hideImmediate()
+      setOpen(false)
     } catch (cause) {
       if (!cancel.is_cancelled()) {
         console.error("Wallpaper preview:", cause)
@@ -949,22 +949,24 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     }
   }
 
-  function hide() {
+  function hide(immediate = false) {
+    const wasOpen = open.peek()
+    const wasActive = wasOpen || Boolean(preview || openingPreview)
+    pendingRefresh = undefined
     resetCopyFeedback()
     openRequest++
     analysis?.cancel()
     cancelScrollRestore()
+    setColorOpen(false)
+    if (monitorMenu.visible) monitorMenu.popdown()
     endPreview(false)
+    const hadPendingSave = Boolean(saveTimer)
     saveTimer?.cancel()
     saveTimer = undefined
-    wallpapers.save({ selected, search: search.text, scroll })
-    window.visible = false
-    backdrop.visible = false
+    if (wasActive || hadPendingSave) wallpapers.save({ selected, search: search.text, scroll })
+    if (immediate) popup.hideImmediate()
+    if (wasOpen) setOpen(false)
   }
-  window.connect("close-request", () => {
-    hide()
-    return true
-  })
   function focusGrid() {
     grid.grab_focus()
     if (selection.selected !== Gtk.INVALID_LIST_POSITION)
@@ -978,6 +980,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   keys.connect(
     "key-pressed",
     (_controller, key: number, _code: number, state: Gdk.ModifierType) => {
+      if (!open.peek()) return false
       if (key === Gdk.KEY_Escape) {
         if (colorOpen.peek()) setColorOpen(false)
         else if (monitorMenu.visible) monitorMenu.popdown()
@@ -1024,17 +1027,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       return false
     },
   )
-  window.add_controller(keys)
-  const outside = new Gtk.GestureClick({
-    button: 0,
-    propagation_phase: Gtk.PropagationPhase.CAPTURE,
-  })
-  outside.connect("pressed", (gesture) => {
-    if (colorOpen.peek() || monitorMenu.visible) return
-    gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-    hide()
-  })
-  backdrop.add_controller(outside)
+  popup.window.add_controller(keys)
   createEffect(() => {
     wallpapers.files()
     renderFiles()
@@ -1055,8 +1048,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       wallpapers.error() || (wallpapers.busy() ? "Applying wallpaper…" : statusMessage())
   })
 
-  async function show(requestedMonitor?: Gdk.Monitor) {
-    dismissOthers()
+  function show(requestedMonitor?: Gdk.Monitor) {
     const request = ++openRequest
     const monitor =
       requestedMonitor ??
@@ -1064,17 +1056,21 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       monitors().find((candidate) => candidate.connector === "DP-1") ??
       monitors()[0]
     if (!monitor) return
+    targetMonitor = monitor
     target = monitor.connector ?? target
     priority.tooltip_text = `${primary()} has 90% of the weight; other monitors share 10%. Scores assume this wallpaper on each monitor.`
-    window.gdkmonitor = monitor
-    backdrop.gdkmonitor = monitor
     const geometry = monitor.get_geometry()
-    backdrop.set_default_size(geometry.width, geometry.height)
     // Fit roughly five columns and four rows at the current thumbnail size.
-    card.width_request = Math.min(1280, geometry.width - 80)
-    card.height_request = Math.min(1144, geometry.height - 80)
-    window.set_default_size(card.width_request, card.height_request)
-    grid.max_columns = Math.max(1, Math.floor((card.width_request - 42) / 220))
+    const desiredWidth = Math.min(1280, geometry.width - 80)
+    const desiredHeight = Math.min(1144, geometry.height - 80)
+    card.width_request = desiredWidth
+    card.height_request = desiredHeight
+    const [minWidth] = card.measure(Gtk.Orientation.HORIZONTAL, -1)
+    const width = Math.max(desiredWidth, minWidth)
+    const [minHeight] = card.measure(Gtk.Orientation.VERTICAL, width)
+    const height = Math.max(desiredHeight, minHeight)
+    cardSize = { width, height }
+    grid.max_columns = Math.max(1, Math.floor((width - 42) / 220))
     monitorChoices.remove_all()
     monitorAction.set_state(new GLib.Variant("s", target))
     for (const output of outputs()) {
@@ -1086,64 +1082,73 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       monitorChoices.append_item(item)
     }
     const restore = scroll
-    restoringScroll = true
-    backdrop.present()
-    window.present()
-    grid.grab_focus()
-    await wallpapers.refresh()
-    if (request !== openRequest || !window.visible) return
-    loaded = true
-    // File-version checks invalidate replaced images without dropping warm caches.
-    for (const cell of cells.values()) {
-      cell.cancel?.cancel()
-      cell.requested = ""
+    const warm = loaded
+    restoringScroll = !warm
+    const sync = () => {
+      void (async () => {
+        await wallpapers.refresh()
+        if (request !== openRequest || !open.peek()) return
+        loaded = true
+        // File-version checks invalidate replaced images without dropping warm caches.
+        for (const cell of cells.values()) {
+          cell.cancel?.cancel()
+          cell.requested = ""
+        }
+        thumbnailRevision++
+        const previousAnalysis = analysis
+        const browsing = hasFocus(grid)
+        renderFiles()
+        if (browsing) focusGrid()
+        if (analysis === previousAnalysis) void analyze()
+        if (!open.peek() || warm) return
+        // Wait for the new model's allocations before restoring the adjustment.
+        let frames = 0
+        const tick = scroller.add_tick_callback(() => {
+          if (++frames < 2) return true
+          pendingTicks.delete(tick)
+          scroller.vadjustment.value = Math.min(
+            restore,
+            Math.max(0, scroller.vadjustment.upper - scroller.vadjustment.page_size),
+          )
+          scroll = scroller.vadjustment.value
+          restoringScroll = false
+          return false
+        })
+        // A hidden window may not produce a frame before shutdown.
+        pendingTicks.add(tick)
+      })()
     }
-    thumbnailRevision++
-    const previousAnalysis = analysis
-    const browsing = hasFocus(grid)
-    renderFiles()
-    if (browsing) focusGrid()
-    if (analysis === previousAnalysis) void analyze()
-    if (!window.visible) return
-    // Wait for the new model's allocations before restoring the adjustment.
-    let frames = 0
-    const tick = scroller.add_tick_callback(() => {
-      if (++frames < 2) return true
-      pendingTicks.delete(tick)
-      scroller.vadjustment.value = Math.min(
-        restore,
-        Math.max(0, scroller.vadjustment.upper - scroller.vadjustment.page_size),
-      )
-      scroll = scroller.vadjustment.value
-      restoringScroll = false
-      return false
-    })
-    // A hidden window may not produce a frame before shutdown.
-    pendingTicks.add(tick)
+    pendingRefresh = warm ? sync : undefined
+    setOpen(true)
+    grid.grab_focus()
+    if (!warm) sync()
   }
   onCleanup(() => {
     colorEditor.disconnect(colorChanged)
     ratings.disconnect(ratingsParentChanged)
-    hide()
+    hide(true)
+    for (const signal of [factorySetup, factoryBind, factoryUnbind, factoryTeardown])
+      factory.disconnect(signal)
     for (const cell of cells.values()) cell.cancel?.cancel()
+    cells.clear()
+    grid.model = null
+    grid.factory = null
     disconnectThumbnails()
     Gtk.StyleContext.remove_provider_for_display(display, colorStyle)
-    window.destroy()
-    backdrop.destroy()
   })
   return {
     open(monitor: Gdk.Monitor) {
-      hide()
-      void show(monitor)
+      hide(true)
+      show(monitor)
     },
     toggle() {
-      if (window.visible || preview || openingPreview) hide()
-      else void show()
+      if (open.peek() || preview || openingPreview) hide()
+      else show()
     },
     endPreview,
     reloadCss(next: string) {
       theme.reload(next)
-      if (loaded && (window.visible || preview)) void analyze()
+      if (loaded && (open.peek() || preview)) void analyze()
     },
   }
 }

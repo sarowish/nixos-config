@@ -2,8 +2,11 @@ import app from "ags/gtk4/app"
 import { createEffect, onCleanup, type Accessor } from "ags"
 import { Astal, Gdk, Gtk } from "ags/gtk4"
 import Cairo from "cairo"
+import Graphene from "gi://Graphene?version=1.0"
 import { popupPlacement, type Rectangle } from "./popup-placement"
 import { registerOverlay } from "./overlays"
+
+const maxFrameStep = 24_000
 
 // Places the card in output coordinates for the given animation progress.
 export type Place = (
@@ -65,8 +68,12 @@ export default function PopupWindow({
   passive = false,
   overlayGroup,
   onVisibilityChanged,
+  onOpenSettled,
   duration = 180,
+  closeDuration = duration,
   fade = true,
+  size,
+  canDismiss = () => true,
 }: {
   place: Place
   // The output edge the window stays attached to while its size changes.
@@ -79,15 +86,25 @@ export default function PopupWindow({
   passive?: boolean
   overlayGroup?: symbol
   onVisibilityChanged?: (visible: boolean) => void
+  onOpenSettled?: () => void
   duration?: number
+  closeDuration?: number
   fade?: boolean
+  // Fixed dimensions for modals whose natural label width should not size the window.
+  // Also stops frame ticks once the open animation finishes.
+  size?: () => { width: number; height: number }
+  // Guards Escape and backdrop clicks while a nested popover is active.
+  canDismiss?: () => boolean
 }) {
   const dismissOthers = passive ? undefined : registerOverlay(() => onClose?.(), overlayGroup)
   let tick: { widget: Gtk.Widget; id: number } | undefined
   let progress = 0
   let from = 0
   let target = 0
-  let started = 0
+  let elapsedUs = 0
+  let lastFrame = 0
+  let openSettled = false
+  let activeMonitor: Gdk.Monitor | undefined
   let cardX = 0
   let cardY = 0
   let cardWidth = 0
@@ -120,6 +137,7 @@ export default function PopupWindow({
           button={0}
           propagationPhase={Gtk.PropagationPhase.CAPTURE}
           onPressed={(gesture) => {
+            if (!target || !canDismiss()) return
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             onClose?.()
           }}
@@ -134,7 +152,7 @@ export default function PopupWindow({
       class={className}
       layer={Astal.Layer.OVERLAY}
       exclusivity={Astal.Exclusivity.IGNORE}
-      keymode={passive ? Astal.Keymode.NONE : Astal.Keymode.EXCLUSIVE}
+      keymode={Astal.Keymode.NONE}
       anchor={
         Astal.WindowAnchor.TOP |
         (edge === "right" ? Astal.WindowAnchor.RIGHT : Astal.WindowAnchor.LEFT)
@@ -144,7 +162,7 @@ export default function PopupWindow({
       {!passive && (
         <Gtk.EventControllerKey
           onKeyPressed={(_controller, key) => {
-            if (key !== Gdk.KEY_Escape) return false
+            if (!target || key !== Gdk.KEY_Escape || !canDismiss()) return false
             onClose?.()
             return true
           }}
@@ -155,48 +173,115 @@ export default function PopupWindow({
   ) as Astal.Window
   app.add_window(backdrop)
   app.add_window(window)
-  if (passive) {
-    for (const popup of [window, backdrop]) {
-      let disconnectLayout: (() => void) | undefined
-      const makeClickThrough = () => popup.get_surface()?.set_input_region(new Cairo.Region())
-      const realized = popup.connect_after("realize", () => {
-        disconnectLayout?.()
-        const surface = popup.get_surface()!
-        const layout = surface.connect_after("layout", makeClickThrough)
-        disconnectLayout = () => surface.disconnect(layout)
-        makeClickThrough()
-      })
-      const mapped = popup.connect_after("map", makeClickThrough)
-      onCleanup(() => {
-        popup.disconnect(realized)
-        popup.disconnect(mapped)
-        disconnectLayout?.()
-      })
-    }
+  // Observe the window continuously so its last painted frame survives widget
+  // invalidations right before closing (such as sensitivity or label changes).
+  const windowPaintable = new Gtk.WidgetPaintable({ widget: window })
+  if (!passive) {
+    const closeRequest = window.connect("close-request", () => {
+      if (target) onClose?.()
+      return true
+    })
+    onCleanup(() => window.disconnect(closeRequest))
   }
 
-  function layout() {
-    const [, width] = child.measure(Gtk.Orientation.HORIZONTAL, -1)
-    const [, height] = child.measure(Gtk.Orientation.VERTICAL, width)
-    const placement = place(width, height, progress)
-    if (!placement) return false
-    const { monitor } = placement
+  function updateInput() {
+    const interactive = !passive && target === 1
+    const keymode = interactive ? Astal.Keymode.EXCLUSIVE : Astal.Keymode.NONE
+    if (window.keymode !== keymode) window.keymode = keymode
+    for (const popup of [window, backdrop])
+      popup.get_surface()?.set_input_region(interactive ? null : new Cairo.Region())
+  }
+  for (const popup of [window, backdrop]) {
+    let disconnectLayout: (() => void) | undefined
+    const realized = popup.connect_after("realize", () => {
+      disconnectLayout?.()
+      const surface = popup.get_surface()
+      if (!surface) return
+      const layoutSignal = surface.connect_after("layout", updateInput)
+      disconnectLayout = () => surface.disconnect(layoutSignal)
+      updateInput()
+    })
+    const mapped = popup.connect_after("map", updateInput)
+    onCleanup(() => {
+      popup.disconnect(realized)
+      popup.disconnect(mapped)
+      disconnectLayout?.()
+    })
+  }
+
+  function animationsEnabled() {
+    return Gtk.Settings.get_default()?.gtk_enable_animations !== false
+  }
+
+  function clearTick() {
+    if (tick === undefined) return
+    tick.widget.remove_tick_callback(tick.id)
+    tick = undefined
+  }
+
+  function clearHandoff() {
+    cancelHandoff?.()
+    cancelHandoff = undefined
+  }
+
+  function captureWindow() {
+    const renderer = window.get_renderer()
+    const width = window.get_width()
+    const height = window.get_height()
+    if (!renderer || width <= 0 || height <= 0) return null
+    const scale = window.get_scale_factor()
+    const snapshot = new Gtk.Snapshot()
+    snapshot.scale(scale, scale)
+    windowPaintable.get_current_image().snapshot(snapshot, width, height)
+    const node = snapshot.to_node()
+    if (!node) return null
+    const texture = renderer.render_texture(
+      node,
+      new Graphene.Rect().init(0, 0, width * scale, height * scale),
+    )
+    const frame = new Gtk.Snapshot()
+    frame.append_texture(texture, new Graphene.Rect().init(0, 0, width, height))
+    return frame.to_paintable(new Graphene.Size().init(width, height))
+  }
+
+  function measurePlacement(value: number) {
+    const fixed = size?.()
+    const width = fixed ? fixed.width : child.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+    const height = fixed ? fixed.height : child.measure(Gtk.Orientation.VERTICAL, width)[1]
+    const placement = place(width, height, value)
+    if (!placement) return
+    return { width, height, fixed: Boolean(fixed), ...placement }
+  }
+
+  function applyPlacement(placement: NonNullable<ReturnType<typeof measurePlacement>>) {
+    const { monitor, width, height, fixed } = placement
     window.gdkmonitor = monitor
     backdrop.gdkmonitor = monitor
     window.name = `${name}-${monitor.connector}`
     backdrop.name = `${name}-backdrop-${monitor.connector}`
-    window.set_size_request(width, height)
+    const screen = monitor.get_geometry()
+    if (fixed) {
+      backdrop.set_default_size(screen.width, screen.height)
+      window.set_default_size(width, height)
+    } else {
+      window.set_size_request(width, height)
+    }
     cardWidth = width
     cardHeight = height
     cardX = placement.x
     cardY = placement.y
     // Keep one column onscreen so Wayland continues sending frame callbacks.
     // A negative margin preserves the card's width while it slides offscreen.
-    const screen = monitor.get_geometry()
     if (edge === "right")
       window.margin_right = Math.max(1 - width, Math.round(screen.width - cardX - width))
     else window.margin_left = Math.max(1 - width, Math.round(cardX))
     window.margin_top = Math.round(cardY)
+  }
+
+  function layout() {
+    const placement = measurePlacement(progress)
+    if (!placement) return false
+    applyPlacement(placement)
     return true
   }
 
@@ -204,52 +289,161 @@ export default function PopupWindow({
   // need the snapshot handoff because GTK opacity cannot fade compositor blur.
   const handoff = fade
   let shown = false
+
+  function finishClose() {
+    clearHandoff()
+    clearTick()
+    progress = 0
+    target = 0
+    openSettled = false
+    updateInput()
+    closingCard.set_visible(false)
+    closingCard.paintable = null
+    window.opacity = 0
+    window.set_visible(false)
+    backdrop.set_visible(false)
+    if (shown) {
+      shown = false
+      onVisibilityChanged?.(false)
+    }
+  }
+
+  function showImmediate() {
+    clearHandoff()
+    clearTick()
+    progress = 1
+    const placement = measurePlacement(1)
+    if (!placement) return false
+    if (activeMonitor && activeMonitor !== placement.monitor) {
+      window.set_visible(false)
+      backdrop.set_visible(false)
+    }
+    activeMonitor = placement.monitor
+    applyPlacement(placement)
+    target = 1
+    openSettled = true
+    closingCard.set_visible(false)
+    closingCard.paintable = null
+    window.opacity = 1
+    updateInput()
+    if (!shown) {
+      shown = true
+      onVisibilityChanged?.(true)
+    }
+    if (handoff || !passive) backdrop.set_visible(true)
+    window.set_visible(true)
+    if (!size) {
+      const id = window.add_tick_callback(() => {
+        if (!target) return false
+        layout()
+        return true
+      })
+      tick = { widget: window, id }
+    }
+    return true
+  }
+
   createEffect(() => {
     const next = open() ? 1 : 0
     if (next === target) return
-    if (next) dismissOthers?.()
-    if (next && !layout()) {
-      onClose?.()
-      return
-    }
-    cancelHandoff?.()
-    cancelHandoff = undefined
-    from = progress
-    target = next
-    started = 0
     if (next) {
+      dismissOthers?.()
+      if (!animationsEnabled()) {
+        if (!showImmediate()) onClose?.()
+        else onOpenSettled?.()
+        return
+      }
+      let placement = measurePlacement(progress)
+      if (!placement) {
+        onClose?.()
+        return
+      }
+      if (activeMonitor && activeMonitor !== placement.monitor) {
+        clearHandoff()
+        clearTick()
+        progress = 0
+        closingCard.set_visible(false)
+        closingCard.paintable = null
+        window.set_visible(false)
+        backdrop.set_visible(false)
+        placement = measurePlacement(0)
+        if (!placement) {
+          onClose?.()
+          return
+        }
+      }
+      activeMonitor = placement.monitor
+      clearHandoff()
+      clearTick()
+      target = 1
+      openSettled = false
       closingCard.set_visible(false)
       closingCard.paintable = null
+      applyPlacement(placement)
+      from = progress
+      elapsedUs = 0
+      lastFrame = 0
       window.opacity = fade ? progress : 1
+      updateInput()
       if (!shown) {
         shown = true
         onVisibilityChanged?.(true)
       }
       if (handoff || !passive) backdrop.set_visible(true)
       window.set_visible(true)
-    } else if (handoff) {
-      // Paint the closing snapshot before unmapping the blurred window so the
-      // handoff has no empty frame.
-      closingCard.paintable = new Gtk.WidgetPaintable({ widget: window }).get_current_image()
-      closingCard.set_size_request(window.get_width(), window.get_height())
-      closingCard.opacity = 1
-      backdropContent.move(closingCard, cardX, cardY)
-      closingCard.set_visible(true)
-      const clock = backdrop.get_frame_clock()!
-      const afterPaint = clock.connect_after("after-paint", () => {
-        cancelHandoff?.()
-        cancelHandoff = undefined
-        window.set_visible(false)
-      })
-      cancelHandoff = () => clock.disconnect(afterPaint)
+    } else {
+      const width = window.get_width()
+      const height = window.get_height()
+      const paintable =
+        handoff &&
+        animationsEnabled() &&
+        progress > 0 &&
+        window.get_mapped() &&
+        width > 0 &&
+        height > 0
+          ? captureWindow()
+          : null
+      clearHandoff()
+      clearTick()
+      from = progress
+      target = 0
+      elapsedUs = 0
+      lastFrame = 0
+      openSettled = false
+      updateInput()
+      if (!animationsEnabled() || (handoff && !paintable)) {
+        finishClose()
+        return
+      }
+      if (handoff && paintable) {
+        // Paint the closing snapshot before unmapping the blurred window so the
+        // handoff has no empty frame.
+        closingCard.paintable = paintable
+        closingCard.set_size_request(width, height)
+        closingCard.opacity = 1
+        backdropContent.move(closingCard, Math.round(cardX), Math.round(cardY))
+        closingCard.set_visible(true)
+        backdrop.set_visible(true)
+        const clock = backdrop.get_frame_clock()
+        if (clock) {
+          const afterPaint = clock.connect_after("after-paint", () => {
+            clearHandoff()
+            window.set_visible(false)
+          })
+          cancelHandoff = () => clock.disconnect(afterPaint)
+        } else {
+          window.set_visible(false)
+        }
+      }
     }
-    if (tick !== undefined) tick.widget.remove_tick_callback(tick.id)
     const ticker = next || !handoff ? window : backdrop
     const id = ticker.add_tick_callback((_widget, clock) => {
       const now = clock.get_frame_time()
-      if (!started) started = now
-      const elapsed = Math.min(1, (now - started) / (duration * 1000))
-      const eased = 1 - (1 - elapsed) ** 3
+      if (lastFrame) elapsedUs += Math.min(Math.max(0, now - lastFrame), maxFrameStep)
+      lastFrame = now
+      const total = (target ? duration : closeDuration) * 1000
+      const elapsed = total > 0 ? Math.min(1, elapsedUs / total) : 1
+      const eased = !target && fade ? 1 - (1 - elapsed) ** 2 : 1 - (1 - elapsed) ** 3
       progress = from + (target - from) * eased
       if (target || !handoff) {
         window.opacity = fade ? progress : 1
@@ -259,24 +453,28 @@ export default function PopupWindow({
         const placement = place(cardWidth, cardHeight, progress)
         if (placement) backdropContent.move(closingCard, placement.x, placement.y)
       }
-      if (elapsed < 1 || target) return true
-      tick = undefined
-      closingCard.set_visible(false)
-      closingCard.paintable = null
-      window.set_visible(false)
-      backdrop.set_visible(false)
-      shown = false
-      onVisibilityChanged?.(false)
+      if (elapsed < 1) return true
+      if (target) {
+        if (!openSettled) {
+          openSettled = true
+          onOpenSettled?.()
+        }
+        if (!size) return true
+        tick = undefined
+        return false
+      }
+      finishClose()
       return false
     })
     tick = { widget: ticker, id }
   })
   onCleanup(() => {
-    cancelHandoff?.()
+    clearHandoff()
+    clearTick()
+    windowPaintable.widget = null
     if (shown) onVisibilityChanged?.(false)
-    if (tick !== undefined) tick.widget.remove_tick_callback(tick.id)
     window.destroy()
     backdrop.destroy()
   })
-  return { window, progress: () => progress }
+  return { window, backdrop, progress: () => progress, hideImmediate: finishClose, showImmediate }
 }
