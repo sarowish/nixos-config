@@ -384,17 +384,27 @@ app.start({
           "A single notification must never suggest hidden entries",
         )
         singleToggle.emit("clicked")
-        if (popupWindow.gdkmonitor === monitor)
+        if (popupWindow.gdkmonitor === monitor) {
+          const popupRect = notificationPopups.bounds.peek()
           check(
-            popupWindow.margin_right === window.get_width() + 12,
+            popupWindow.margin_right === window.get_width() &&
+              popupRect !== null &&
+              monitor.get_geometry().width - (popupRect.x + popupRect.width) ===
+                window.get_width() + 12,
             "An existing popup must move beside the panel",
           )
+        }
         if (window.is_active) activeMonitor = monitor
         panel.toggle(monitor)
         await wait(300)
         check(!window.visible, "Toggle did not close the panel")
+        const closedPopupRect = notificationPopups.bounds.peek()
         check(
-          popupWindow.margin_right === 12,
+          popupWindow.margin_right === 0 &&
+            closedPopupRect !== null &&
+            popupWindow.gdkmonitor.get_geometry().width -
+              (closedPopupRect.x + closedPopupRect.width) ===
+              12,
           "Closing the panel must return existing popups to the screen edge",
         )
       }

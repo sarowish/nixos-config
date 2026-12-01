@@ -1,6 +1,7 @@
 import GLib from "gi://GLib?version=2.0"
 import Notifd from "gi://AstalNotifd?version=0.1"
 import Gsk from "gi://Gsk?version=4.0"
+import { Gtk } from "ags/gtk4"
 import {
   wait,
   check,
@@ -15,11 +16,46 @@ import {
 } from "./harness"
 
 export async function lifecycle({ service, popups, window, historyWindow }: NotificationFixture) {
+  const opacityCount = (widget: Gtk.Widget) =>
+    renderNodes(widget).filter((node) => node.get_node_type() === Gsk.RenderNodeType.OPACITY_NODE)
+      .length
   // Let the renderer initialize before starting the timed hover scenario.
+  let droppedOpacity = false
+  const arrivalOffsets: number[] = []
+  let disconnectArrival: (() => void) | undefined
   const id = await notify("First message", 0, 0)
-  await wait(250)
+  await wait(30)
+  const list = widgets(window).find((widget) => widget.has_css_class("notification-popup-list"))!
+  const slot = list.get_first_child()
+  const arrivingCard = slot
+    ? widgets(slot).find((widget) => widget.has_css_class("NotificationCard"))
+    : undefined
+  const clock = window.get_frame_clock()
+  if (window.visible && slot && arrivingCard && clock) {
+    const painted = clock.connect_after("after-paint", () => {
+      const [placed, bounds] = arrivingCard.compute_bounds(slot)
+      if (placed) arrivalOffsets.push(bounds.get_x())
+      if (slot.opacity < 1) droppedOpacity = true
+    })
+    disconnectArrival = () => clock.disconnect(painted)
+  }
+  await wait(240)
+  disconnectArrival?.()
   check(service.snapshot.peek().popups.length === 1, "D-Bus notification did not reach the popup")
   const firstCard = widgets(window).find((widget) => widget.has_css_class("NotificationCard"))!
+  const settledSlot = list.get_first_child()!
+  const [, settledBounds] = firstCard.compute_bounds(settledSlot)
+  check(
+    arrivalOffsets.some((x) => x > 0) && settledBounds.get_x() === 0,
+    `New popup arrival must slide in from the right (xs: ${arrivalOffsets.join(",")}, settledX: ${settledBounds.get_x()})`,
+  )
+  check(
+    !droppedOpacity &&
+      settledSlot.opacity === 1 &&
+      opacityCount(settledSlot) === opacityCount(firstCard) &&
+      Math.abs(settledSlot.get_height() - settledBounds.get_height()) <= 1,
+    "Sliding popups must keep full slot opacity so compositor blur stays active",
+  )
   check(
     renderNodes(firstCard).some(
       (node) =>
@@ -70,21 +106,36 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
       actionMoreBounds.get_x() >= actionBounds.get_x() + actionBounds.get_width(),
     "Expand must share the action row, positioned to its right without overlapping",
   )
+  const [, cardBounds] = firstCard.compute_bounds(window)
   check(
-    window.visible && window.get_width() <= 320,
-    `Popup width overflowed: ${window.get_width()}`,
+    window.visible && cardBounds.get_width() <= 320,
+    `Popup width overflowed: ${cardBounds.get_width()}`,
   )
   const monitor = window.gdkmonitor
   check(monitor, "Popup has no monitor")
+  const screenWidth = monitor.get_geometry().width
+  const rightGap = () => {
+    const rect = popups.bounds.peek()
+    return rect ? screenWidth - (rect.x + rect.width) : -1
+  }
   popups.setPanelGeometry(monitor, 200)
   await wait(30)
-  check(window.margin_right === 212, "Popup must track the panel's visible animated width")
+  check(
+    window.margin_right === 200 && rightGap() === 212,
+    "Popup must track the panel's visible animated width",
+  )
   popups.setPanelGeometry(monitor, 400)
   await wait(30)
-  check(window.margin_right === 412, "Popup must remain beside the open panel")
+  check(
+    window.margin_right === 400 && rightGap() === 412,
+    "Popup must remain beside the open panel",
+  )
   popups.setPanelGeometry(null, 0)
   await wait(30)
-  check(window.margin_right === 12, "Popup must return to the normal screen margin")
+  check(
+    window.margin_right === 0 && rightGap() === 12,
+    "Popup must return to the normal screen margin",
+  )
   historyWindow.present()
   await wait(100)
   check(historyWindow.get_width() <= 440, "History content overflowed the panel")
@@ -100,4 +151,47 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     Notifd.get_default().get_notifications().length === 0,
     "Transient notification leaked in the daemon",
   )
+  // Dismissing a notification mid-entrance must freeze the slide and hide cleanly.
+  const aborted = await notify("Dismissed mid-entrance", 0, 0)
+  await wait(50)
+  const abortedSlot = list.get_first_child()!
+  const abortedChild = abortedSlot.get_first_child()!
+  const [, dismissBounds] = abortedChild.compute_bounds(abortedSlot)
+  const xAtDismiss = dismissBounds.get_x()
+  let advancedAfterDismiss = false
+  const observeDismiss = window.add_tick_callback(() => {
+    const [placed, bounds] = abortedChild.compute_bounds(abortedSlot)
+    if (placed && bounds.get_x() < xAtDismiss) advancedAfterDismiss = true
+    return GLib.SOURCE_CONTINUE
+  })
+  service.dismiss(aborted)
+  await wait(240)
+  window.remove_tick_callback(observeDismiss)
+  check(!advancedAfterDismiss, "Dismissing a popup mid-entrance must stop advancing its slide")
+  check(!window.visible, "A popup dismissed mid-entrance must still hide after fading out")
+
+  // Respect gtk-enable-animations = false on arrival.
+  const settings = Gtk.Settings.get_default()!
+  const previousAnimations = settings.gtk_enable_animations
+  settings.gtk_enable_animations = false
+  try {
+    const instant = await notify("Instant arrival", 0, 0)
+    await wait(60)
+    const instantSlot = list.get_first_child()!
+    const instantCard = widgets(instantSlot).find((widget) =>
+      widget.has_css_class("NotificationCard"),
+    )!
+    const [, instantBounds] = instantCard.compute_bounds(instantSlot)
+    check(
+      window.visible &&
+        instantSlot.opacity === 1 &&
+        instantBounds.get_x() === 0 &&
+        opacityCount(instantSlot) === opacityCount(instantCard),
+      "Disabling gtk-enable-animations must skip the popup arrival animation",
+    )
+    service.dismiss(instant)
+    await wait(240)
+  } finally {
+    settings.gtk_enable_animations = previousAnimations
+  }
 }

@@ -23,16 +23,17 @@ export async function stack({ service, window }: NotificationFixture) {
     "Long notification content ".repeat(12),
   )
   await wait(250)
-  check(window.get_width() <= 320, "Action buttons must wrap within the popup width")
+  const remainingCard = widgets(window).find(
+    (widget) => widget.has_css_class("NotificationCard") && widget.get_mapped(),
+  )!
+  const [, remainingWidthBounds] = remainingCard.compute_bounds(window)
+  check(remainingWidthBounds.get_width() <= 320, "Action buttons must wrap within the popup width")
   check(
     widgets(window).filter(
       (widget) => widget.has_css_class("notification-action") && widget.get_mapped(),
     ).length === 8,
     "Every supplied action must remain reachable",
   )
-  const remainingCard = widgets(window).find(
-    (widget) => widget.has_css_class("NotificationCard") && widget.get_mapped(),
-  )!
   check(
     popupButton(remainingCard, "notification-expand").get_mapped(),
     "Wrapped actions must leave room for Expand",
@@ -69,11 +70,46 @@ export async function stack({ service, window }: NotificationFixture) {
       ) <= 1,
     "Expand must stay at the right edge beside the first row of wrapped actions",
   )
+  const siblingPositions: number[] = []
+  const incomingOffsets: number[] = []
+  let regressed = false
+  const observePrepend = window.add_tick_callback(() => {
+    const [ok, bounds] = remainingCard.compute_bounds(window)
+    if (ok) {
+      const y = bounds.get_y()
+      if (siblingPositions.length > 0 && y < siblingPositions[siblingPositions.length - 1])
+        regressed = true
+      siblingPositions.push(y)
+    }
+    const arriving = widgets(window).find(
+      (widget) =>
+        widget.has_css_class("NotificationCard") && widget !== remainingCard && widget.get_mapped(),
+    )
+    if (arriving) {
+      const [placed, arrivingBounds] = arriving.compute_bounds(window)
+      if (placed) incomingOffsets.push(arrivingBounds.get_x())
+    }
+    return GLib.SOURCE_CONTINUE
+  })
   const leaving = await notify("Closing above another popup", 0, 0)
-  await wait(250)
+  await wait(260)
+  window.remove_tick_callback(observePrepend)
   check(blurCount(window) === 2, "Each visible card must supply its own blur")
   const [placed, before] = remainingCard.compute_bounds(window)
   check(placed, "The remaining card has no popup position")
+  const leavingCard = widgets(window).find(
+    (widget) =>
+      widget.has_css_class("NotificationCard") && widget !== remainingCard && widget.get_mapped(),
+  )!
+  const [, leavingBounds] = leavingCard.compute_bounds(window)
+  check(
+    !regressed &&
+      siblingPositions.some((y) => y > 0 && y < before.get_y()) &&
+      incomingOffsets.some((x) => x > 0) &&
+      leavingBounds.get_x() === 0 &&
+      Math.abs(before.get_y() - (leavingBounds.get_height() + 10)) <= 1,
+    `Prepending a popup must slide in from the right while smoothly gliding lower cards down (xs: ${incomingOffsets.slice(0, 10).join(",")}, ys: ${siblingPositions.slice(0, 12).join(",")}, final: ${before.get_y()}, topHeight: ${leavingBounds.get_height()})`,
+  )
   await notify("Many actions", remaining, 0, {}, ["default", "Open"], "Updated action status")
   await wait(250)
   const [, updated] = remainingCard.compute_bounds(window)
