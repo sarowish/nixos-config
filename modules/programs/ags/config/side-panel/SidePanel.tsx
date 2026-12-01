@@ -171,21 +171,19 @@ export function createSidePanel({
     }) as Gtk.Widget,
     "notifications",
   )
-  pages.add_named(
-    (
-      <WeatherPage
-        weather={weather}
-        now={now}
-        active={weatherActive}
-        onBack={() => {
-          setPage("controls")
-          summary.grab_focus()
-        }}
-        onClose={() => close()}
-      />
-    ) as Gtk.Widget,
-    "weather",
-  )
+  const weatherPage = (
+    <WeatherPage
+      weather={weather}
+      now={now}
+      active={weatherActive}
+      onBack={() => {
+        setPage("controls")
+        summary.grab_focus()
+      }}
+      onClose={() => close()}
+    />
+  ) as Gtk.Widget
+  pages.add_named(weatherPage, "weather")
   createEffect(() => {
     pages.visible_child_name = page()
     notifications.setExpanded(open() && page() === "notifications")
@@ -273,9 +271,16 @@ export function createSidePanel({
     } else animate(0)
   }
 
-  function show(output: Gdk.Monitor) {
+  function show(
+    output: Gdk.Monitor,
+    targetPage: "controls" | "notifications" | "weather" = "controls",
+  ) {
     dismissOthers()
-    setPage("controls")
+    const hidden = !window.visible
+    if (hidden) pages.transition_type = Gtk.StackTransitionType.NONE
+    setPage(targetPage)
+    pages.visible_child_name = targetPage
+    if (hidden) pages.transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT
     window.gdkmonitor = output
     backdrop.gdkmonitor = output
     const geometry = output.get_geometry()
@@ -290,7 +295,9 @@ export function createSidePanel({
     setMonitor(output)
     backdrop.present()
     window.present()
-    closeButton.grab_focus()
+    if (targetPage === "controls") closeButton.grab_focus()
+    else if (targetPage === "weather" && weather.location.peek())
+      weatherPage.child_focus(Gtk.DirectionType.TAB_FORWARD)
     animate(1)
     void power.refresh()
   }
@@ -321,17 +328,30 @@ export function createSidePanel({
     backdrop.destroy()
   })
 
+  function resolveMonitor(output?: Gdk.Monitor) {
+    return (
+      output ??
+      app.get_monitors().find((candidate) => candidate.connector === focusedOutput()) ??
+      app.get_monitors()[0]
+    )
+  }
+
   return {
     monitor,
     close,
     toggle(output?: Gdk.Monitor) {
-      const current =
-        output ??
-        app.get_monitors().find((candidate) => candidate.connector === focusedOutput()) ??
-        app.get_monitors()[0]
+      const current = resolveMonitor(output)
       if (!current) return
       if (monitor.peek() === current) close()
-      else show(current)
+      else show(current, "controls")
+    },
+    toggleWeather(output?: Gdk.Monitor) {
+      const current = resolveMonitor(output)
+      if (!current) return
+      if (monitor.peek() === current) {
+        if (page.peek() === "weather") close()
+        else setPage("weather")
+      } else show(current, "weather")
     },
   }
 }

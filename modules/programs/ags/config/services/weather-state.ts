@@ -727,3 +727,66 @@ export function windDirection(degrees: number | null) {
   ]
   return points[Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16]
 }
+
+export type WeatherBarCue =
+  | { kind: "rain" | "snow" | "feels-cold" | "feels-warm"; text: string }
+  | { kind: "air" | "uv"; text: string; level: number }
+
+/**
+ * Optional secondary cue for the bar weather widget. Surfaces only actionable changes or
+ * extremes, in priority order: precipitation starting or stopping within an hour, poor air
+ * quality, high daytime UV, or a feels-like gap of at least 4 °C.
+ */
+export function weatherBarCue(
+  forecast: Forecast,
+  airQuality: AirQuality | null,
+  now: number,
+): WeatherBarCue | null {
+  const quarters = forecastQuarters(forecast, now)
+  const wetQuarter = (quarter: WeatherQuarter) => (quarter.precipitation ?? 0) > 0
+  const mostlySnow = (items: WeatherQuarter[]) =>
+    items.length > 0 && items.filter(frozen).length * 2 >= items.length
+  const withinHour = (seconds: number) => {
+    const minutes = Math.max(1, Math.round((seconds - now / 1000) / 60))
+    return minutes <= 60 ? (minutes === 60 ? "1h" : `${minutes}m`) : null
+  }
+  if (quarters.length) {
+    if (!wetQuarter(quarters[0])) {
+      const start = quarters.findIndex(wetQuarter)
+      if (start > 0) {
+        const span = withinHour(quarters[start].time - 900)
+        if (span) {
+          const snow = mostlySnow(quarters.slice(start).filter(wetQuarter))
+          return { kind: snow ? "snow" : "rain", text: `${snow ? "snow" : "rain"} ${span}` }
+        }
+      }
+    } else {
+      const stop = quarters.findIndex((quarter) => !wetQuarter(quarter))
+      if (stop > 0) {
+        const span = withinHour(quarters[stop].time - 900)
+        if (span) {
+          const snow = mostlySnow(quarters.slice(0, stop))
+          return { kind: snow ? "snow" : "rain", text: `ends ${span}` }
+        }
+      }
+    }
+  }
+  if (airQuality?.index != null) {
+    const { level } = airQualityLevel(airQuality.index)
+    if (level >= 3) return { kind: "air", text: `AQI ${Math.round(airQuality.index)}`, level }
+  }
+  if (forecast.current.uv != null && weatherDaylight(forecast, now)) {
+    const { level } = uvLevel(forecast.current.uv)
+    if (level >= 2) return { kind: "uv", text: `UV ${Math.round(forecast.current.uv)}`, level }
+  }
+  if (forecast.current.temperature != null && forecast.current.feelsLike != null) {
+    const difference =
+      Math.round(forecast.current.feelsLike) - Math.round(forecast.current.temperature)
+    if (Math.abs(difference) >= 4)
+      return {
+        kind: difference < 0 ? "feels-cold" : "feels-warm",
+        text: `feels ${temperature(forecast.current.feelsLike)}`,
+      }
+  }
+  return null
+}

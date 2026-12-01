@@ -19,6 +19,7 @@ import {
   uvLevel,
   uvPosition,
   temperature,
+  weatherBarCue,
   weatherCondition,
   weatherLocation,
   weatherLocations,
@@ -493,4 +494,124 @@ test("daytime runs from sunrise to sunset and the night on to the next sunrise",
     daytime: null,
     night: null,
   })
+})
+
+test("bar weather cues surface only actionable nowcast, air quality, daytime UV, or feels-like extremes", () => {
+  // 12:00 Asia/Tokyo, with midnight, sunrise (06:00) and sunset (16:30) on the same civil day.
+  const start = Date.parse("2026-11-24T03:00:00Z") / 1000
+  const make = (overrides = {}) => {
+    const forecast = parseForecast(response())
+    forecast.current = {
+      ...forecast.current,
+      temperature: 14,
+      feelsLike: 12,
+      uv: 4,
+      day: true,
+      ...overrides.current,
+    }
+    forecast.days = [
+      {
+        ...forecast.days[0],
+        time: Date.parse("2026-11-23T15:00:00Z") / 1000,
+        sunrise: start - 6 * 3600,
+        sunset: start + 4.5 * 3600,
+        daylight: 10.5 * 3600,
+      },
+    ]
+    forecast.quarters = overrides.quarters ?? []
+    return forecast
+  }
+  const quarter = (index, precipitation, snowfall = 0) => ({
+    time: start + (index + 1) * 900,
+    precipitation,
+    snowfall,
+  })
+  const air = (index) => ({ time: start, index, pollutants: [], pollen: [], hours: [] })
+
+  assert.equal(weatherBarCue(make(), air(45), start * 1000), null)
+
+  // Imminent rain uses the quarter's start time (time - 900), not its end time.
+  assert.deepEqual(
+    weatherBarCue(make({ quarters: [quarter(0, 0), quarter(1, 0.3)] }), air(90), start * 1000),
+    { kind: "rain", text: "rain 15m" },
+  )
+  // Frozen precipitation starting exactly an hour away formats as 1h; past an hour stays quiet.
+  assert.deepEqual(
+    weatherBarCue(
+      make({
+        quarters: [
+          quarter(0, 0),
+          quarter(1, 0),
+          quarter(2, 0),
+          quarter(3, 0),
+          quarter(4, 0.4, 0.4),
+        ],
+      }),
+      null,
+      start * 1000,
+    ),
+    { kind: "snow", text: "snow 1h" },
+  )
+  assert.equal(
+    weatherBarCue(
+      make({
+        quarters: [
+          quarter(0, 0),
+          quarter(1, 0),
+          quarter(2, 0),
+          quarter(3, 0),
+          quarter(4, 0),
+          quarter(5, 0.4),
+        ],
+      }),
+      null,
+      start * 1000,
+    ),
+    null,
+  )
+  // Active precipitation stopping soon reports when it ends; endless precipitation falls through.
+  assert.deepEqual(
+    weatherBarCue(
+      make({ quarters: [quarter(0, 0.4), quarter(1, 0.2), quarter(2, 0)] }),
+      null,
+      start * 1000,
+    ),
+    { kind: "rain", text: "ends 30m" },
+  )
+  assert.deepEqual(
+    weatherBarCue(make({ quarters: [quarter(0, 0.4), quarter(1, 0.4)] }), air(72), start * 1000),
+    { kind: "air", text: "AQI 72", level: 3 },
+  )
+
+  // Priority: Poor+ AQI > High+ daytime UV > >= 4 °C rounded feels-like gap.
+  assert.deepEqual(
+    weatherBarCue(make({ current: { uv: 8, feelsLike: 8 } }), air(72), start * 1000),
+    {
+      kind: "air",
+      text: "AQI 72",
+      level: 3,
+    },
+  )
+  assert.deepEqual(
+    weatherBarCue(make({ current: { uv: 7.4, feelsLike: 8 } }), air(55), start * 1000),
+    {
+      kind: "uv",
+      text: "UV 7",
+      level: 2,
+    },
+  )
+  // Stale daytime UV must not surface after sunset.
+  assert.deepEqual(
+    weatherBarCue(make({ current: { uv: 8, feelsLike: 10 } }), null, (start + 6 * 3600) * 1000),
+    { kind: "feels-cold", text: "feels 10°" },
+  )
+  // Feels-like compares rounded temperatures so 14.4° vs 10.6° (14° vs 11°) stays quiet.
+  assert.equal(
+    weatherBarCue(make({ current: { temperature: 14.4, feelsLike: 10.6 } }), null, start * 1000),
+    null,
+  )
+  assert.deepEqual(
+    weatherBarCue(make({ current: { temperature: 28, feelsLike: 32 } }), null, start * 1000),
+    { kind: "feels-warm", text: "feels 32°" },
+  )
 })

@@ -1199,8 +1199,23 @@ app.start({
         launched === monitor && !window.visible,
         "Wallpaper launch did not close the panel and preserve its monitor",
       )
+      panel.toggleWeather(monitor)
+      await wait(300)
+      check(
+        window.visible && weatherPage.get_mapped() && !controls.get_mapped(),
+        "Weather shortcut should open the panel directly on the weather page",
+      )
+      panel.toggleWeather(monitor)
+      await wait(300)
+      check(!window.visible, "Repeating the weather shortcut on the weather page should close it")
       panel.toggle(monitor)
-      await wait(250)
+      await wait(300)
+      panel.toggleWeather(monitor)
+      await wait(300)
+      check(
+        window.visible && weatherPage.get_mapped() && !controls.get_mapped(),
+        "Weather shortcut should switch to weather when controls are already open",
+      )
       dismissPanel()
       await wait(250)
       check(!window.visible, "Opening another overlay did not dismiss the panel")

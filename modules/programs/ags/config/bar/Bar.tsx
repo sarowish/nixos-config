@@ -4,6 +4,7 @@ import type { createNiri } from "../services/niri"
 import type { createMpd } from "../services/mpd"
 import type { createSystemStats } from "../services/system"
 import type { createVolumeOsd } from "../services/volume-osd"
+import type { createWeather } from "../services/weather"
 import type { createWorldClocks } from "../services/world-clocks"
 import Workspaces from "./Workspaces"
 import WindowMap from "./WindowMap"
@@ -13,12 +14,14 @@ import Volume from "./Volume"
 import Media from "./Media"
 import SystemStats from "./SystemStats"
 import Tray from "./Tray"
+import Weather from "./Weather"
 
 type Services = {
   niri: ReturnType<typeof createNiri>
   mpd: ReturnType<typeof createMpd>
   system: ReturnType<typeof createSystemStats>
   volumeOsd: ReturnType<typeof createVolumeOsd>
+  weather: ReturnType<typeof createWeather>
   worldClocks: ReturnType<typeof createWorldClocks>
 }
 
@@ -26,10 +29,12 @@ export default function Bar({
   monitor,
   services,
   togglePanel,
+  openWeather,
 }: {
   monitor: Gdk.Monitor
   services: Services
   togglePanel: (monitor: Gdk.Monitor) => void
+  openWeather: (monitor: Gdk.Monitor) => void
 }) {
   const output = monitor.connector ?? ""
   const { width, height } = monitor.get_geometry()
@@ -64,6 +69,7 @@ export default function Bar({
         <Clock $type="center" worldClocks={services.worldClocks} />
         <box $type="end" spacing={8}>
           <Tray />
+          <Weather weather={services.weather} onOpen={() => openWeather(monitor)} />
           <Volume output={output} volumeOsd={services.volumeOsd} />
           <KeyboardLayout niri={services.niri} />
           <SystemStats system={services.system} />

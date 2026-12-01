@@ -76,10 +76,26 @@ app.start({
       mpd: createMpd(),
       system: createSystemStats(),
       volumeOsd: createVolumeOsd(),
+      weather: createWeather(),
       worldClocks: createWorldClocks(),
     }
     const notifications = createNotifications()
     const notificationPopups = createNotificationPopups(notifications)
+    // Refresh stale cached weather after the bar finishes its initial paint.
+    let initialWeatherRefresh: number | undefined = GLib.idle_add(
+      GLib.PRIORITY_DEFAULT_IDLE,
+      () => {
+        initialWeatherRefresh = undefined
+        if (
+          services.weather.location.peek() &&
+          (!services.weather.forecast.peek() ||
+            Date.now() - services.weather.updatedAt.peek() > 15 * 60_000) &&
+          !services.weather.busy.peek()
+        )
+          void services.weather.refresh()
+        return GLib.SOURCE_REMOVE
+      },
+    )
 
     const focusedOutput = () =>
       services.niri.state.peek().workspaces.find((workspace) => workspace.is_focused)?.output ??
@@ -87,12 +103,12 @@ app.start({
     wallpaperPicker = createWallpaperPicker(`${style}\n${theme}`, focusedOutput)
     const scope = getScope()
     let sidePanel: ReturnType<typeof createSidePanel> | undefined
-    const togglePanel = (monitor?: Gdk.Monitor) => {
+    const ensureSidePanel = () =>
       // Event callbacks must attach these resources to the application's lifetime.
-      const panel = (sidePanel ??= scope.run(() =>
+      (sidePanel ??= scope.run(() =>
         createSidePanel({
           power: createPower(),
-          weather: createWeather(),
+          weather: services.weather,
           volumeOsd: services.volumeOsd,
           focusedOutput,
           openWallpapers: (monitor) => wallpaperPicker?.open(monitor),
@@ -101,8 +117,8 @@ app.start({
           popupBounds: notificationPopups.bounds,
         }),
       ))
-      panel.toggle(monitor)
-    }
+    const togglePanel = (monitor?: Gdk.Monitor) => ensureSidePanel().toggle(monitor)
+    const openWeather = (monitor?: Gdk.Monitor) => ensureSidePanel().toggleWeather(monitor)
     toggleSidePanel = togglePanel
 
     let launcher: ReturnType<typeof createLauncher> | undefined
@@ -131,7 +147,7 @@ app.start({
       for (const monitor of current) {
         if (!windows.has(monitor))
           createRoot((dispose) => {
-            app.add_window(Bar({ monitor, services, togglePanel }))
+            app.add_window(Bar({ monitor, services, togglePanel, openWeather }))
             if (monitor.connector === "DP-1") VolumeOsd({ monitor, volumeOsd: services.volumeOsd })
             windows.set(monitor, dispose)
           })
@@ -139,6 +155,8 @@ app.start({
     }
     const changed = monitors.connect("items-changed", syncMonitors)
     onCleanup(() => {
+      if (initialWeatherRefresh !== undefined) GLib.Source.remove(initialWeatherRefresh)
+      initialWeatherRefresh = undefined
       toggleSidePanel = undefined
       toggleLauncher = undefined
       reloadLauncherCss = undefined
