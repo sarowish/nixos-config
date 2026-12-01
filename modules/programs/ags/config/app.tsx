@@ -16,20 +16,26 @@ import { createWeather } from "./services/weather"
 import { createSidePanel } from "./side-panel/SidePanel"
 import { createNotifications } from "./services/notifications"
 import { createNotificationPopups } from "./notifications/NotificationPopups"
+import { createLauncher } from "./launcher/Launcher"
 import style from "./style.scss"
 
 const themePath = `${GLib.get_user_config_dir()}/ags-theme.css`
 const theme = GLib.file_test(themePath, GLib.FileTest.EXISTS) ? readFile(themePath) : ""
+let currentCss = `${style}\n${theme}`
 let wallpaperPicker: ReturnType<typeof createWallpaperPicker> | undefined
 let toggleSidePanel: ((monitor?: Gdk.Monitor) => void) | undefined
+let toggleLauncher: ((monitor?: Gdk.Monitor) => void) | undefined
+let reloadLauncherCss: ((css: string) => void) | undefined
 
 app.start({
-  css: `${style}\n${theme}`,
+  css: currentCss,
   requestHandler([command, output], response) {
     if (command === "reload-css") {
       const css = readFile(`${GLib.get_user_config_dir()}/ags-style.css`)
+      currentCss = css
       app.apply_css(css, true)
       wallpaperPicker?.reloadCss(css)
+      reloadLauncherCss?.(css)
       response("Styles reloaded")
     } else if (command === "wallpaper") {
       wallpaperPicker?.toggle()
@@ -44,6 +50,16 @@ app.start({
       }
       toggleSidePanel?.(monitor)
       response("Side panel toggled")
+    } else if (command === "launcher") {
+      const monitor = output
+        ? app.get_monitors().find((monitor) => monitor.connector === output)
+        : undefined
+      if (output && !monitor) {
+        response(`Unknown output: ${output}`)
+        return
+      }
+      toggleLauncher?.(monitor)
+      response("Launcher toggled")
     } else {
       response("Unknown command")
     }
@@ -89,6 +105,18 @@ app.start({
     }
     toggleSidePanel = togglePanel
 
+    let launcher: ReturnType<typeof createLauncher> | undefined
+    toggleLauncher = (monitor?: Gdk.Monitor) => {
+      const instance = (launcher ??= scope.run(() =>
+        createLauncher({
+          initialCss: currentCss,
+          focusedOutput,
+        }),
+      ))
+      instance.toggle(monitor)
+    }
+    reloadLauncherCss = (css: string) => launcher?.reloadCss(css)
+
     const windows = new Map<Gdk.Monitor, () => void>()
     const monitors = Gdk.Display.get_default()!.get_monitors()
     function syncMonitors() {
@@ -112,6 +140,8 @@ app.start({
     const changed = monitors.connect("items-changed", syncMonitors)
     onCleanup(() => {
       toggleSidePanel = undefined
+      toggleLauncher = undefined
+      reloadLauncherCss = undefined
       monitors.disconnect(changed)
       for (const dispose of windows.values()) dispose()
     })

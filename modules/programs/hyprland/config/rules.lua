@@ -1,6 +1,6 @@
 hl.layer_rule({
-    name = "blur-rofi",
-    match = { namespace = "rofi" },
+    name = "blur-launcher",
+    match = { namespace = "ags-launcher" },
     blur = true,
 })
 

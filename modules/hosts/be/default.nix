@@ -59,7 +59,6 @@ in
       homeManager.obs-studio
       homeManager.openrgb
       homeManager.rmpc
-      homeManager.rofi
       homeManager.shell
       homeManager.tealdeer
       homeManager.vesktop

@@ -23,7 +23,7 @@ layer-rule {
 }
 
 layer-rule {
-    match namespace="^ags-(calendar|world-clocks|player|volume-(osd-)?(track|sink)|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
+    match namespace="^ags-(launcher|calendar|world-clocks|player|volume-(osd-)?(track|sink)|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
     geometry-corner-radius 20
     shadow {
         on
