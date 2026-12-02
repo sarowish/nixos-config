@@ -6,6 +6,14 @@ import Gsk from "gi://Gsk?version=4.0"
 import { weatherSceneKind, type WeatherSceneKind } from "../services/weather-state"
 import { blend, color, weatherColors, withAlpha } from "./weather-colors"
 import { litMoon } from "./WeatherGraphs"
+import {
+  celestialPositions,
+  cloudLayerCount,
+  lightningPulse,
+  lunarIllumination,
+  rainTiltDegrees,
+  sceneFrameIntervalUs,
+} from "./weather-scene-math"
 
 /** What the scene shows; everything but `code` and `day` may be unknown. */
 export type SceneWeather = {
@@ -26,6 +34,14 @@ export type SceneWeather = {
   south: boolean
 }
 
+type RimLight = {
+  x: number
+  y: number
+  rim: Gdk.RGBA
+  scatter: Gdk.RGBA
+  strength: number
+}
+
 const rect = (x: number, y: number, width: number, height: number) =>
   new Graphene.Rect().init(x, y, width, height)
 const point = (x: number, y: number) => new Graphene.Point().init(x, y)
@@ -41,107 +57,479 @@ function disc(snapshot: Gtk.Snapshot, x: number, y: number, radius: number, fill
   rounded(snapshot, rect(x - radius, y - radius, radius * 2, radius * 2), radius, fill)
 }
 
-function glow(
+function ellipticalGlow(
+  snapshot: Gtk.Snapshot,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  fill: Gdk.RGBA,
+  strength: number,
+) {
+  snapshot.append_radial_gradient(rect(x - rx, y - ry, rx * 2, ry * 2), point(x, y), rx, ry, 0, 1, [
+    new Gsk.ColorStop({ offset: 0, color: withAlpha(fill, strength) }),
+    new Gsk.ColorStop({ offset: 0.45, color: withAlpha(fill, strength * 0.52) }),
+    new Gsk.ColorStop({ offset: 0.78, color: withAlpha(fill, strength * 0.14) }),
+    new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, 0) }),
+  ])
+}
+
+const strokes = new Map<number, Gsk.Stroke>()
+function strokeOf(width: number) {
+  let value = strokes.get(width)
+  if (!value) {
+    value = Gsk.Stroke.new(width)
+    strokes.set(width, value)
+  }
+  return value
+}
+
+/** Lazily cached sculpted asymmetric cumulus contours (flat base, varied billowing tops). */
+let cachedCumulus: Gsk.Path[] | undefined
+function cumulusPaths(): Gsk.Path[] {
+  if (cachedCumulus) return cachedCumulus
+  const build = (draw: (b: Gsk.PathBuilder) => void) => {
+    const builder = Gsk.PathBuilder.new()
+    draw(builder)
+    builder.close()
+    return builder.to_path()
+  }
+  cachedCumulus = [
+    build((b) => {
+      b.move_to(-92, 24)
+      b.cubic_to(-104, 24, -108, 6, -92, 0)
+      b.cubic_to(-86, -18, -64, -22, -48, -12)
+      b.cubic_to(-36, -42, 4, -48, 26, -24)
+      b.cubic_to(46, -34, 74, -20, 78, 0)
+      b.cubic_to(96, 2, 102, 24, 84, 24)
+    }),
+    build((b) => {
+      b.move_to(-112, 22)
+      b.cubic_to(-124, 22, -122, 2, -102, -2)
+      b.cubic_to(-92, -26, -60, -32, -40, -16)
+      b.cubic_to(-22, -46, 26, -44, 44, -18)
+      b.cubic_to(64, -28, 92, -14, 96, 4)
+      b.cubic_to(114, 6, 118, 22, 98, 22)
+    }),
+    build((b) => {
+      b.move_to(-82, 20)
+      b.cubic_to(-94, 20, -96, 4, -80, -2)
+      b.cubic_to(-70, -28, -36, -34, -18, -16)
+      b.cubic_to(-4, -36, 32, -32, 44, -10)
+      b.cubic_to(60, -16, 78, -4, 80, 8)
+      b.cubic_to(92, 10, 94, 20, 78, 20)
+    }),
+  ]
+  return cachedCumulus
+}
+
+function circlePath(x: number, y: number, radius: number) {
+  const builder = Gsk.PathBuilder.new()
+  builder.add_circle(point(x, y), radius)
+  return builder.to_path()
+}
+
+function pushHorizontalHeroMask(
+  snapshot: Gtk.Snapshot,
+  width: number,
+  height: number,
+  left: number,
+  mid: number,
+  fullStop = 0.68,
+) {
+  const white = color("#ffffff")
+  snapshot.push_mask(Gsk.MaskMode.ALPHA)
+  snapshot.append_linear_gradient(rect(0, 0, width, height), point(0, 0), point(width, 0), [
+    new Gsk.ColorStop({ offset: 0, color: withAlpha(white, left) }),
+    new Gsk.ColorStop({ offset: 0.36, color: withAlpha(white, mid) }),
+    new Gsk.ColorStop({ offset: fullStop, color: white }),
+  ])
+  snapshot.pop()
+}
+
+function drawSun(
   snapshot: Gtk.Snapshot,
   x: number,
   y: number,
   radius: number,
-  fill: Gdk.RGBA,
-  strength = 0.26,
+  low: number,
+  showRings: boolean,
+  t: number,
 ) {
+  const core = color("#fff7dc")
+  const mid = blend(color(weatherColors.sun), color("#fbc072"), low * 0.65)
+  const rim = blend(color("#ef9e5c"), color("#e87c4f"), low * 0.7)
+  const warm = blend(color(weatherColors.sun), color("#ef9e5c"), low * 0.75)
+  const breathe = Math.sin(t * 0.5) * 3
+
+  // Wide atmospheric glow extending smoothly beyond the outer ring.
+  const outerR = radius * 6.4 + breathe * 1.4
   snapshot.append_radial_gradient(
-    rect(x - radius, y - radius, radius * 2, radius * 2),
+    rect(x - outerR, y - outerR, outerR * 2, outerR * 2),
     point(x, y),
-    radius,
-    radius,
+    outerR,
+    outerR,
     0,
     1,
     [
-      new Gsk.ColorStop({ offset: 0, color: withAlpha(fill, strength) }),
-      new Gsk.ColorStop({ offset: 0.5, color: withAlpha(fill, strength * 0.3) }),
-      new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, 0) }),
+      new Gsk.ColorStop({ offset: 0, color: withAlpha(warm, 0.28 + low * 0.05) }),
+      new Gsk.ColorStop({ offset: 0.38, color: withAlpha(warm, 0.15 + low * 0.04) }),
+      new Gsk.ColorStop({ offset: 0.68, color: withAlpha(warm, 0.05 + low * 0.015) }),
+      new Gsk.ColorStop({ offset: 1, color: withAlpha(warm, 0) }),
     ],
   )
-}
 
-/** Cloud outlines as overlapping puffs [x, y, radius] above a rounded base [x, y, width, height]. */
-const cloudShapes = [
-  {
-    puffs: [
-      [-34, 0, 22],
-      [-4, -17, 32],
-      [29, -3, 25],
-    ],
-    base: [-40, -5, 76, 28],
-  },
-  {
-    puffs: [
-      [-46, 4, 17],
-      [-20, -11, 25],
-      [10, -21, 30],
-      [41, -4, 22],
-    ],
-    base: [-52, 0, 104, 25],
-  },
-  {
-    puffs: [
-      [-22, -2, 19],
-      [5, -13, 23],
-      [27, 1, 16],
-    ],
-    base: [-30, 2, 62, 19],
-  },
-] as const
+  // Subtle concentric glass halos on clear skies; omitted when clouds pass in front of the sun.
+  if (showRings) {
+    for (const [rad, fillAlpha, strokeAlpha] of [
+      [radius * 2.4 + breathe * 0.5, 0.035, 0.06],
+      [radius * 1.62 + breathe * 0.3, 0.065, 0.12],
+    ] as const) {
+      const ring = circlePath(x, y, rad)
+      snapshot.append_fill(ring, Gsk.FillRule.WINDING, withAlpha(warm, fillAlpha))
+      snapshot.append_stroke(ring, strokeOf(1), withAlpha(core, strokeAlpha))
+    }
+  }
 
-function cloud(
-  snapshot: Gtk.Snapshot,
-  shape: (typeof cloudShapes)[number],
-  x: number,
-  y: number,
-  scale: number,
-  fill: Gdk.RGBA,
-  opacity: number,
-) {
-  snapshot.save()
-  snapshot.translate(point(x, y))
-  snapshot.scale(scale, scale)
-  snapshot.push_opacity(opacity)
-  snapshot.push_mask(Gsk.MaskMode.ALPHA)
-  const mask = color("#ffffff")
-  for (const [px, py, radius] of shape.puffs) disc(snapshot, px, py, radius, mask)
-  const [bx, by, bw, bh] = shape.base
-  rounded(snapshot, rect(bx, by, bw, bh), 12, mask)
-  snapshot.pop()
-  snapshot.append_linear_gradient(rect(-60, -54, 120, 84), point(0, -54), point(0, 30), [
-    new Gsk.ColorStop({ offset: 0, color: blend(fill, color("#ffffff"), 0.16) }),
-    new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, 0.28) }),
+  // Crisp 3D-shaded solar disc with upper-left specular highlight.
+  const bounds = rect(x - radius, y - radius, radius * 2, radius * 2)
+  snapshot.push_rounded_clip(new Gsk.RoundedRect().init_from_rect(bounds, radius))
+  const hx = x - radius * 0.32,
+    hy = y - radius * 0.32,
+    hr = radius * 1.38
+  snapshot.append_radial_gradient(bounds, point(hx, hy), hr, hr, 0, 1, [
+    new Gsk.ColorStop({ offset: 0, color: core }),
+    new Gsk.ColorStop({ offset: 0.48, color: mid }),
+    new Gsk.ColorStop({ offset: 1, color: withAlpha(rim, 0.96) }),
   ])
   snapshot.pop()
-  snapshot.pop()
-  snapshot.restore()
+
+  if (showRings)
+    snapshot.append_stroke(circlePath(x, y, radius - 0.5), strokeOf(1), withAlpha(core, 0.45))
 }
 
-function moon(
+function drawMoon(
   snapshot: Gtk.Snapshot,
   x: number,
   y: number,
   radius: number,
   phase: number | null,
   south: boolean,
+  day: boolean,
+  t: number,
 ) {
   const ink = color(weatherColors.moon)
+  const illumination = lunarIllumination(phase)
+  const auraFactor = 0.35 + 0.65 * illumination
+
+  snapshot.push_opacity(day ? 0.42 : 1)
+  if (!day) {
+    const auraR = radius * 5.2 + Math.sin(t * 0.45) * 2.5
+    const aura = color("#c7cff5")
+    snapshot.append_radial_gradient(
+      rect(x - auraR, y - auraR, auraR * 2, auraR * 2),
+      point(x, y),
+      auraR,
+      auraR,
+      0,
+      1,
+      [
+        new Gsk.ColorStop({ offset: 0, color: withAlpha(aura, 0.29 * auraFactor) }),
+        new Gsk.ColorStop({ offset: 0.4, color: withAlpha(aura, 0.13 * auraFactor) }),
+        new Gsk.ColorStop({ offset: 0.74, color: withAlpha(aura, 0.04 * auraFactor) }),
+        new Gsk.ColorStop({ offset: 1, color: withAlpha(aura, 0) }),
+      ],
+    )
+  }
+
   // The unlit side stays faintly visible, as earthshine does.
-  disc(snapshot, x, y, radius, withAlpha(ink, 0.12))
+  disc(snapshot, x, y, radius, withAlpha(ink, 0.11))
   const cr = snapshot.append_cairo(
     rect(x - radius - 1, y - radius - 1, radius * 2 + 2, radius * 2 + 2),
   )
   cr.translate(x, y)
   // Without a phase, draw a crescent rather than invent a full moon.
   litMoon(cr, radius, phase ?? 0.2, south)
-  cr.setSourceRGBA(ink.red, ink.green, ink.blue, ink.alpha)
+  cr.setSourceRGBA(ink.red, ink.green, ink.blue, 0.96)
   cr.fill()
   cr.$dispose()
+  snapshot.pop()
 }
+
+type CloudInstance = {
+  path: Gsk.Path
+  x: number
+  y: number
+  scale: number
+  top: Gdk.RGBA
+  bottom: Gdk.RGBA
+  alpha: number
+}
+
+function drawCloudRimHalos(
+  snapshot: Gtk.Snapshot,
+  clouds: CloudInstance[],
+  rimLight: RimLight,
+  blur: number,
+) {
+  const near = clouds.filter((item) => Math.hypot(item.x - rimLight.x, item.y - rimLight.y) < 190)
+  if (!near.length) return
+
+  const white = color("#ffffff")
+  const proxR = 98
+  snapshot.push_mask(Gsk.MaskMode.ALPHA)
+  snapshot.append_radial_gradient(
+    rect(rimLight.x - proxR, rimLight.y - proxR, proxR * 2, proxR * 2),
+    point(rimLight.x, rimLight.y),
+    proxR,
+    proxR,
+    0,
+    1,
+    [
+      new Gsk.ColorStop({ offset: 0, color: white }),
+      new Gsk.ColorStop({ offset: 0.45, color: withAlpha(white, 0.54) }),
+      new Gsk.ColorStop({ offset: 0.78, color: withAlpha(white, 0.11) }),
+      new Gsk.ColorStop({ offset: 1, color: withAlpha(white, 0) }),
+    ],
+  )
+  snapshot.pop()
+
+  const strokeLayer = (strokeWidth: number, blurRadius: number, fill: Gdk.RGBA) => {
+    snapshot.push_blur(blurRadius)
+    for (const item of near) {
+      snapshot.save()
+      snapshot.translate(point(item.x, item.y))
+      snapshot.scale(item.scale, item.scale)
+      snapshot.push_opacity(item.alpha)
+      // Fade out along the dark flat bottom edge so only billowing crests catch silver lining.
+      snapshot.push_mask(Gsk.MaskMode.ALPHA)
+      snapshot.append_linear_gradient(rect(-140, -70, 280, 110), point(0, -48), point(0, 22), [
+        new Gsk.ColorStop({ offset: 0, color: white }),
+        new Gsk.ColorStop({ offset: 0.7, color: withAlpha(white, 0.82) }),
+        new Gsk.ColorStop({ offset: 0.92, color: withAlpha(white, 0.12) }),
+        new Gsk.ColorStop({ offset: 1, color: withAlpha(white, 0) }),
+      ])
+      snapshot.pop()
+      snapshot.append_stroke(item.path, strokeOf(strokeWidth), fill)
+      snapshot.pop()
+      snapshot.pop()
+      snapshot.restore()
+    }
+    snapshot.pop()
+  }
+
+  strokeLayer(9, Math.max(6.5, blur * 3), withAlpha(rimLight.scatter, 0.78 * rimLight.strength))
+  strokeLayer(2.4, Math.max(2, blur * 1.1), withAlpha(rimLight.rim, 0.85 * rimLight.strength))
+  snapshot.pop()
+}
+
+function drawCloudBodies(
+  snapshot: Gtk.Snapshot,
+  clouds: CloudInstance[],
+  blur: number,
+  rimLight: RimLight | null,
+) {
+  if (!clouds.length) return
+  snapshot.push_blur(blur)
+  for (const item of clouds) {
+    const nearLight =
+      rimLight !== null && Math.hypot(item.x - rimLight.x, item.y - rimLight.y) < 190
+    snapshot.save()
+    snapshot.translate(point(item.x, item.y))
+    snapshot.scale(item.scale, item.scale)
+    snapshot.push_opacity(item.alpha)
+    snapshot.push_fill(item.path, Gsk.FillRule.WINDING)
+
+    snapshot.append_linear_gradient(rect(-128, -50, 256, 78), point(0, -48), point(0, 26), [
+      new Gsk.ColorStop({ offset: 0, color: withAlpha(item.top, 1) }),
+      new Gsk.ColorStop({ offset: 0.58, color: withAlpha(blend(item.top, item.bottom, 0.54), 1) }),
+      new Gsk.ColorStop({ offset: 0.88, color: withAlpha(item.bottom, 0.99) }),
+      new Gsk.ColorStop({ offset: 0.97, color: withAlpha(item.bottom, 0.72) }),
+      new Gsk.ColorStop({ offset: 1, color: withAlpha(item.bottom, 0) }),
+    ])
+
+    // Subtle inner sunlit rim bleed along the upper silhouette facing the sun or moon.
+    if (nearLight && rimLight) {
+      const lx = (rimLight.x - item.x) / item.scale
+      const ly = (rimLight.y - item.y) / item.scale
+      const glowR = 82 / item.scale
+      snapshot.append_radial_gradient(
+        rect(lx - glowR, ly - glowR, glowR * 2, glowR * 2),
+        point(lx, ly),
+        glowR,
+        glowR,
+        0,
+        1,
+        [
+          new Gsk.ColorStop({
+            offset: 0,
+            color: withAlpha(rimLight.rim, 0.26 * rimLight.strength),
+          }),
+          new Gsk.ColorStop({
+            offset: 0.45,
+            color: withAlpha(rimLight.scatter, 0.1 * rimLight.strength),
+          }),
+          new Gsk.ColorStop({ offset: 1, color: withAlpha(rimLight.scatter, 0) }),
+        ],
+      )
+
+      const strokeR = 86 / item.scale
+      snapshot.push_stroke(item.path, strokeOf(2.8))
+      snapshot.append_radial_gradient(
+        rect(lx - strokeR, ly - strokeR, strokeR * 2, strokeR * 2),
+        point(lx, ly),
+        strokeR,
+        strokeR,
+        0,
+        1,
+        [
+          new Gsk.ColorStop({
+            offset: 0,
+            color: withAlpha(rimLight.rim, 0.78 * rimLight.strength),
+          }),
+          new Gsk.ColorStop({
+            offset: 0.45,
+            color: withAlpha(rimLight.scatter, 0.28 * rimLight.strength),
+          }),
+          new Gsk.ColorStop({ offset: 1, color: withAlpha(rimLight.scatter, 0) }),
+        ],
+      )
+      snapshot.pop()
+    }
+
+    snapshot.pop()
+    snapshot.pop()
+    snapshot.restore()
+  }
+  snapshot.pop()
+}
+
+function skyPalette(kind: WeatherSceneKind, day: boolean, twilight: number) {
+  const stormy = kind === "rain" || kind === "storm"
+  const grey = kind === "overcast" || kind === "fog"
+  let top: Gdk.RGBA
+  let mid: Gdk.RGBA
+  let alpha: number
+
+  if (!day) {
+    if (kind === "snow") {
+      top = color("#233252")
+      mid = color("#1e2840")
+      alpha = 0.54
+    } else if (kind === "fog") {
+      top = color("#2b3145")
+      mid = color("#232838")
+      alpha = 0.5
+    } else if (stormy) {
+      top = color("#1b264a")
+      mid = color("#19213c")
+      alpha = 0.58
+    } else if (kind === "overcast") {
+      top = color("#262d47")
+      mid = color("#20253a")
+      alpha = 0.54
+    } else {
+      top = color("#1c224d")
+      mid = color("#1e2240")
+      alpha = 0.62
+    }
+  } else if (kind === "snow") {
+    top = color("#517396")
+    mid = color("#3e5570")
+    alpha = 0.48
+  } else if (kind === "fog") {
+    top = color("#5a6378")
+    mid = color("#464e61")
+    alpha = 0.46
+  } else if (stormy) {
+    top = color("#283e63")
+    mid = color("#243350")
+    alpha = 0.54
+  } else if (kind === "overcast") {
+    top = color("#56617d")
+    mid = color("#434c63")
+    alpha = 0.46
+  } else {
+    top = color("#2d74c2")
+    mid = color("#36649e")
+    alpha = 0.56
+  }
+
+  const clearness = stormy || grey ? 0.35 : 1
+  if (twilight > 0) {
+    top = blend(top, color(day ? "#3f4c8a" : "#332956"), twilight * 0.65 * clearness)
+    mid = blend(mid, color(day ? "#6d567d" : "#3b2d52"), twilight * 0.55 * clearness)
+  }
+  const horizon = twilight > 0 ? withAlpha(color("#f2956b"), twilight * 0.34 * clearness) : null
+  return { top, mid, alpha, horizon }
+}
+
+function cloudPalette(kind: WeatherSceneKind, day: boolean, twilight: number) {
+  const stormy = kind === "rain" || kind === "storm"
+  if (!day) {
+    if (kind === "snow")
+      return {
+        farTop: color("#3f5273"),
+        farBot: color("#202a3d"),
+        nearTop: color("#6b85b0"),
+        nearBot: color("#253046"),
+      }
+    if (stormy)
+      return {
+        farTop: color("#2d3957"),
+        farBot: color("#161c2e"),
+        nearTop: color("#455478"),
+        nearBot: color("#141929"),
+      }
+    return {
+      farTop: color("#39436b"),
+      farBot: color("#1e233b"),
+      nearTop: color("#5d6999"),
+      nearBot: color("#282e4d"),
+    }
+  }
+  if (kind === "snow")
+    return {
+      farTop: color("#7f9bb8"),
+      farBot: color("#435770"),
+      nearTop: color("#cbe0f5"),
+      nearBot: color("#4e647f"),
+    }
+  if (stormy)
+    return {
+      farTop: color("#6b7fa3"),
+      farBot: color("#222c40"),
+      nearTop: color("#7589b0"),
+      nearBot: color("#1b2333"),
+    }
+  if (kind === "overcast")
+    return {
+      farTop: color("#6d7994"),
+      farBot: color("#363e52"),
+      nearTop: color("#b3bfd9"),
+      nearBot: color("#3c4559"),
+    }
+  // Clear / partly-cloudy daytime cumulus, warming gently near sunrise and sunset.
+  const farTop = blend(color("#738fb8"), color("#968096"), twilight * 0.38)
+  const farBot = blend(color("#394c6c"), color("#493d5c"), twilight * 0.35)
+  const nearTop = blend(color("#dce6f7"), color("#f0d8d2"), twilight * 0.35)
+  const nearBot = blend(color("#506487"), color("#544666"), twilight * 0.32)
+  return { farTop, farBot, nearTop, nearBot }
+}
+
+function significantChange(a: SceneWeather, b: SceneWeather) {
+  return (
+    a.code !== b.code ||
+    a.day !== b.day ||
+    Math.abs(a.twilight - b.twilight) > 0.08 ||
+    (a.sun === null) !== (b.sun === null) ||
+    (a.sun !== null && b.sun !== null && Math.abs(a.sun - b.sun) > 0.05) ||
+    (a.cloudCover !== null && b.cloudCover !== null && Math.abs(a.cloudCover - b.cloudCover) > 12)
+  )
+}
+
+const TRANSITION_SECONDS = 0.22
+const FADE_LERP_SECONDS = 0.18
 
 const Scene = GObject.registerClass(
   class WeatherScene extends Gtk.Widget {
@@ -157,31 +545,91 @@ const Scene = GObject.registerClass(
       phase: null,
       south: false,
     }
+    private previous: { weather: SceneWeather; kind: WeatherSceneKind } | null = null
+    private transition = 1
     private kind: WeatherSceneKind = "unknown"
-    /** 0 while the hero is in view, 1 once it has scrolled away. */
-    private fade = 0
+    /** Target scroll fade: 0 while the hero is in view, 1 once it has scrolled away. */
+    private targetFade = 0
+    private displayFade = 0
+    private fadeFrom = 0
+    private fadeProgress = 1
+    private motionAllowed = false
     private phase = 0
     private frame = 0
     private tick?: number
 
     setWeather(weather: SceneWeather) {
+      const nextKind = weatherSceneKind(weather.code)
+      if (
+        this.motionAllowed &&
+        this.get_mapped() &&
+        this.kind !== "unknown" &&
+        nextKind !== "unknown" &&
+        significantChange(this.weather, weather)
+      ) {
+        this.previous = { weather: this.weather, kind: this.kind }
+        this.transition = 0
+      } else {
+        this.previous = null
+        this.transition = 1
+      }
       this.weather = weather
-      this.kind = weatherSceneKind(weather.code)
+      this.kind = nextKind
+      this.syncTick()
       this.queue_draw()
     }
 
     setFade(fade: number) {
-      if (fade === this.fade) return
-      this.fade = fade
+      if (fade === this.targetFade) return
+      const jump = Math.abs(fade - this.displayFade)
+      this.targetFade = fade
+      if (this.motionAllowed && this.get_mapped() && jump > 0.15) {
+        this.fadeFrom = this.displayFade
+        this.fadeProgress = 0
+      } else {
+        this.displayFade = fade
+        this.fadeProgress = 1
+      }
+      this.syncTick()
       this.queue_draw()
     }
 
-    get hidden() {
-      return this.fade >= 1
+    private get hidden() {
+      return this.displayFade >= 1 && this.targetFade >= 1
+    }
+
+    private get transitioning() {
+      return this.transition < 1 || this.fadeProgress < 1
+    }
+
+    private coverFor(weather: SceneWeather, kind: WeatherSceneKind) {
+      return clamp(
+        (weather.cloudCover ?? (kind === "clear" ? 0 : kind === "partly-cloudy" ? 50 : 92)) / 100,
+      )
     }
 
     animate(enabled: boolean) {
-      if (!enabled || !this.get_mapped() || this.kind === "unknown" || this.hidden) {
+      this.motionAllowed = enabled
+      if (!enabled) {
+        this.previous = null
+        this.transition = 1
+        this.displayFade = this.targetFade
+        this.fadeProgress = 1
+      }
+      this.syncTick()
+    }
+
+    private syncTick() {
+      const interval =
+        this.motionAllowed && this.get_mapped()
+          ? sceneFrameIntervalUs(
+              this.kind,
+              this.coverFor(this.weather, this.kind),
+              this.hidden,
+              this.transitioning,
+            )
+          : null
+      if (interval === null) {
         if (this.tick !== undefined) {
           this.remove_tick_callback(this.tick)
           this.queue_draw()
@@ -192,253 +640,469 @@ const Scene = GObject.registerClass(
       }
       if (this.tick !== undefined) return
       this.tick = this.add_tick_callback((_widget, clock) => {
+        const currentInterval = sceneFrameIntervalUs(
+          this.kind,
+          this.coverFor(this.weather, this.kind),
+          this.hidden,
+          this.transitioning,
+        )
+        if (currentInterval === null || !this.motionAllowed || !this.get_mapped()) {
+          this.tick = undefined
+          this.frame = 0
+          return false
+        }
         const frame = clock.get_frame_time()
-        if (this.frame && frame - this.frame < 33_333) return true
-        if (this.frame) this.phase += Math.min(frame - this.frame, 100_000) / 1_000_000
+        if (this.frame && frame - this.frame < currentInterval) return true
+        const dt = this.frame ? Math.min(frame - this.frame, 100_000) / 1_000_000 : 0
         this.frame = frame
+        this.phase += dt
+        if (this.transition < 1) {
+          this.transition = Math.min(1, this.transition + dt / TRANSITION_SECONDS)
+          if (this.transition >= 1) this.previous = null
+        }
+        if (this.fadeProgress < 1) {
+          this.fadeProgress = Math.min(1, this.fadeProgress + dt / FADE_LERP_SECONDS)
+          const eased = 1 - (1 - this.fadeProgress) ** 3
+          this.displayFade = this.fadeFrom + (this.targetFade - this.fadeFrom) * eased
+        }
         this.queue_draw()
         return true
       })
-    }
-
-    /** Sky colours from the weather, the time of day, and how far the page has scrolled. */
-    private sky(base: Gdk.RGBA) {
-      const { day, twilight } = this.weather
-      const stormy = this.kind === "rain" || this.kind === "storm"
-      const grey = this.kind === "overcast" || this.kind === "fog"
-      let top =
-        this.kind === "unknown"
-          ? base
-          : !day
-            ? color("#22264e")
-            : this.kind === "snow"
-              ? color("#698caa")
-              : stormy
-                ? color("#3a547b")
-                : grey
-                  ? color("#60677f")
-                  : color("#3475b3")
-      // Around sunrise and sunset clear skies deepen, and the horizon warms.
-      const clearness = stormy || grey ? 0.35 : 1
-      if (this.kind !== "unknown" && twilight > 0)
-        top = blend(top, color(day ? "#4a4f8f" : "#3a2f5e"), twilight * 0.55 * clearness)
-      const horizon =
-        this.kind === "unknown" || twilight <= 0
-          ? null
-          : withAlpha(color("#f2956b"), twilight * 0.42 * clearness)
-      const strength = (this.kind === "unknown" ? 0 : 0.62) * (1 - this.fade * 0.45)
-      return {
-        top: blend(base, top, strength),
-        middle: blend(base, top, 0.24 * (1 - this.fade * 0.45)),
-        horizon,
-      }
     }
 
     vfunc_snapshot(snapshot: Gtk.Snapshot) {
       const width = this.get_width(),
         height = this.get_height()
       if (width <= 0 || height <= 0) return
-      // The stylesheet sets the scene's colour to the panel background, which the sky fades into.
-      const base = this.get_color()
-      const sky = this.sky(base)
+
       snapshot.push_clip(rect(0, 0, width, height))
-      snapshot.append_linear_gradient(
-        rect(0, 0, width, height),
-        point(0, 0),
-        point(0, Math.max(650, height)),
-        [
-          new Gsk.ColorStop({ offset: 0, color: sky.top }),
-          new Gsk.ColorStop({ offset: 0.46, color: sky.middle }),
-          new Gsk.ColorStop({ offset: 1, color: base }),
-        ],
-      )
-      if (sky.horizon)
-        snapshot.append_radial_gradient(
-          rect(0, 120, width, 360),
-          point(width * 0.75, 330),
-          width * 0.9,
-          170,
-          0,
-          1,
-          [
-            new Gsk.ColorStop({ offset: 0, color: sky.horizon }),
-            new Gsk.ColorStop({ offset: 1, color: withAlpha(sky.horizon, 0) }),
-          ],
-        )
-      if (this.kind === "unknown" || this.hidden) {
+      if (this.previous && this.transition < 1) {
+        const eased = 1 - (1 - this.transition) ** 3
+        snapshot.push_opacity(1 - eased)
+        this.drawScene(snapshot, width, height, this.previous.weather, this.previous.kind)
         snapshot.pop()
-        return
+        snapshot.push_opacity(eased)
+        this.drawScene(snapshot, width, height, this.weather, this.kind)
+        snapshot.pop()
+      } else {
+        this.drawScene(snapshot, width, height, this.weather, this.kind)
       }
-      // Everything that moves fades out as the hero scrolls away, keeping the cards readable.
-      snapshot.push_opacity(1 - this.fade)
-      this.drawContents(snapshot, width, height, sky.top)
-      snapshot.pop()
       snapshot.pop()
     }
 
-    private drawContents(snapshot: Gtk.Snapshot, width: number, height: number, sky: Gdk.RGBA) {
-      const weather = this.weather,
-        kind = this.kind,
-        t = this.phase
-      const stormy = kind === "rain" || kind === "storm"
-      const cover = clamp(
-        (weather.cloudCover ?? (kind === "clear" ? 5 : kind === "partly-cloudy" ? 45 : 90)) / 100,
-      )
-      // Sun and moon travel the right-hand part of the sky, clear of the left-aligned hero text,
-      // the header and the panel's edge.
-      const along = (progress: number) => ({
-        x: width * (0.56 + 0.29 * progress),
-        y: 265 - Math.sin(progress * Math.PI) * 115,
-      })
-      const open = !stormy && kind !== "overcast" && kind !== "fog"
+    private drawScene(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      kind: WeatherSceneKind,
+    ) {
+      if (kind === "unknown") return
+      const fade = this.displayFade
+      const sky = skyPalette(kind, weather.day, weather.twilight)
+      const washScale = 1 - fade * 0.58
+      const washHeight = Math.min(height, 420)
 
-      if (!weather.day && open) {
-        const stars = Math.round(32 * (1 - cover * 0.8))
-        for (let i = 0; i < stars; i++) {
-          const x = (((i * 97 + 31) % 389) / 389) * width
-          const y = 65 + ((i * 71) % 320)
-          const alpha = (0.24 + 0.18 * Math.sin(t * (0.5 + (i % 3) * 0.13) + i)) * (1 - y / 650)
-          disc(snapshot, x, y, i % 4 === 0 ? 1.7 : 1, withAlpha(color(weatherColors.moon), alpha))
-        }
-      }
-      if (open) {
-        const sun = weather.day ? (weather.sun ?? 0.6) : null
-        if (sun !== null) {
-          const at = along(sun),
-            ink = color(weatherColors.sun)
-          // Low sun is warmer and larger in its glow.
-          const low = 1 - Math.sin(sun * Math.PI)
-          const tint = blend(ink, color("#f59a62"), low * 0.55)
-          glow(snapshot, at.x, at.y, 108 + low * 30 + Math.sin(t * 0.5) * 8, tint)
-          snapshot.save()
-          snapshot.translate(point(at.x, at.y))
-          snapshot.rotate(t * 1.6)
-          for (let i = 0; i < 12; i++) {
-            snapshot.rotate(30)
-            rounded(snapshot, rect(-1.5, -59, 3, 11), 1.5, withAlpha(tint, 0.45))
-          }
-          snapshot.restore()
-          disc(snapshot, at.x, at.y, 34, tint)
-        }
-        if (weather.moon !== null) {
-          const at = along(weather.moon)
-          // The moon stays visible by day, paler.
-          snapshot.push_opacity(weather.day ? 0.45 : 1)
-          if (!weather.day) glow(snapshot, at.x, at.y, 90, color(weatherColors.moon), 0.18)
-          moon(snapshot, at.x, at.y, weather.day ? 22 : 30, weather.phase, weather.south)
-          snapshot.pop()
-        }
-      }
-      if (cover > 0.08 || kind !== "clear") {
-        // Keep the moving clouds quieter behind the left-aligned hero text.
-        snapshot.push_mask(Gsk.MaskMode.ALPHA)
-        snapshot.append_linear_gradient(rect(0, 0, width, height), point(0, 0), point(width, 0), [
-          new Gsk.ColorStop({ offset: 0, color: withAlpha(color("#ffffff"), 0.18) }),
-          new Gsk.ColorStop({ offset: 0.35, color: withAlpha(color("#ffffff"), 0.3) }),
-          new Gsk.ColorStop({ offset: 0.72, color: color("#ffffff") }),
-        ])
-        snapshot.pop()
-        const heavy = stormy || kind === "overcast" || kind === "snow"
-        const light = blend(color(weatherColors.cloud), sky, weather.day ? 0.12 : 0.42)
-        const fill = heavy ? blend(light, color("#3b4252"), stormy ? 0.4 : 0.2) : light
-        const count = Math.max(kind === "clear" ? 0 : 2, Math.round(cover * 7))
-        const drift = 5 + Math.min(weather.wind ?? 8, 60) * 0.16
-        const span = width + 300
-        // The far layer moves at half speed for depth; the near layer is larger and denser.
-        for (const [layer, members] of [
-          [0, Math.ceil(count / 2)],
-          [1, Math.floor(count / 2)],
-        ] as const)
-          for (let i = 0; i < members; i++) {
-            const seed = (i + 0.5) / members + layer * 0.37
-            const speed = drift * (layer ? 1 : 0.5) * (1 + (i % 3) * 0.12)
-            const x = ((((seed * span + t * speed) % span) + span) % span) - 150
-            const y =
-              (layer ? 225 : 165) + ((i * 53 + layer * 29) % 70) + Math.sin(t * 0.22 + i) * 5
-            const scale = (layer ? 1.15 : 0.8) + ((i * 37) % 10) / 25
-            const opacity =
-              kind === "fog" ? 0.14 : (layer ? 0.38 : 0.22) + (heavy ? 0.12 : 0) + (i % 2) * 0.05
-            cloud(
-              snapshot,
-              cloudShapes[(i + layer * 2) % cloudShapes.length],
-              x,
-              y,
-              scale,
-              layer ? fill : blend(fill, sky, 0.3),
-              opacity,
-            )
-          }
-        snapshot.pop()
-      }
-      if (stormy || kind === "snow") {
-        const snow = kind === "snow"
-        // Light drizzle shows a few drops; a downpour fills the sky.
-        const rate = Math.sqrt(Math.max(weather.intensity ?? 0.3, 0.1))
-        const count = Math.round(
-          clamp(12 + rate * (snow ? 26 : 30), 14, kind === "storm" ? 110 : 90),
+      // Translucent atmospheric wash fading smoothly to transparent over .panel-content's blur.
+      snapshot.append_linear_gradient(
+        rect(0, 0, width, washHeight),
+        point(0, 0),
+        point(0, washHeight),
+        [
+          new Gsk.ColorStop({ offset: 0, color: withAlpha(sky.top, sky.alpha * washScale) }),
+          new Gsk.ColorStop({
+            offset: 0.5,
+            color: withAlpha(sky.mid, sky.alpha * 0.44 * washScale),
+          }),
+          new Gsk.ColorStop({ offset: 1, color: withAlpha(sky.mid, 0) }),
+        ],
+      )
+
+      if (sky.horizon) {
+        const hx = width * 0.78
+        const hy = 245
+        const rx = Math.max(width * 0.72, 260)
+        const ry = 165
+        snapshot.append_radial_gradient(
+          rect(hx - rx, hy - ry, rx * 2, ry * 2),
+          point(hx, hy),
+          rx,
+          ry,
+          0,
+          1,
+          [
+            new Gsk.ColorStop({
+              offset: 0,
+              color: withAlpha(sky.horizon, sky.horizon.alpha * washScale),
+            }),
+            new Gsk.ColorStop({
+              offset: 0.55,
+              color: withAlpha(sky.horizon, sky.horizon.alpha * 0.3 * washScale),
+            }),
+            new Gsk.ColorStop({ offset: 1, color: withAlpha(sky.horizon, 0) }),
+          ],
         )
-        const fill = color(snow ? weatherColors.snow : weatherColors.rain)
-        const fall = snow ? 26 + rate * 6 : 240 + rate * 40
-        for (let i = 0; i < count; i++) {
-          const speed = fall + (i % (snow ? 7 : 5)) * (snow ? 5 : 28)
-          const y = ((i * 139 + t * speed) % (height + 150)) - 70
-          const sway = snow ? 10 : 46 + Math.min(weather.wind ?? 0, 60) * 0.5
-          const x =
-            ((((i * 83 - t * sway + Math.sin(t * 0.7 + i) * (snow ? 14 : 0)) % (width + 80)) +
-              width +
-              80) %
-              (width + 80)) -
-            40
-          const alpha = (0.25 + (i % 4) * 0.1) * Math.exp(-Math.max(0, y - 300) / 330)
-          if (snow) disc(snapshot, x, y, 1.7 + (i % 3) * 0.6, withAlpha(fill, alpha))
-          else {
-            snapshot.save()
-            snapshot.translate(point(x, y))
-            snapshot.rotate(16)
-            rounded(
-              snapshot,
-              rect(-0.7, 0, 1.4, 13 + rate * 3 + (i % 3) * 4),
-              0.7,
-              withAlpha(fill, alpha),
-            )
-            snapshot.restore()
+      }
+
+      if (fade < 1) {
+        snapshot.push_opacity(1 - fade)
+        this.drawContents(snapshot, width, height, weather, kind)
+        snapshot.pop()
+      }
+
+      // Subtle top scrim keeps the weather header and location subtitle sharp over bright skies.
+      const scrimAlpha = (weather.day ? 0.32 : 0.24) * (1 - fade * 0.6)
+      snapshot.append_linear_gradient(rect(0, 0, width, 76), point(0, 0), point(0, 76), [
+        new Gsk.ColorStop({ offset: 0, color: withAlpha(color("#12131e"), scrimAlpha) }),
+        new Gsk.ColorStop({ offset: 1, color: withAlpha(color("#12131e"), 0) }),
+      ])
+    }
+
+    private drawContents(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      kind: WeatherSceneKind,
+    ) {
+      const t = this.phase
+      const stormy = kind === "rain" || kind === "storm"
+      const cover = this.coverFor(weather, kind)
+      const count = cloudLayerCount(kind, cover)
+      const open = !stormy && kind !== "overcast" && kind !== "fog" && kind !== "snow"
+      const sunProgress = open && weather.day ? (weather.sun ?? 0.55) : null
+      const moonProgress = open ? weather.moon : null
+      const celestial = celestialPositions(width, sunProgress, moonProgress)
+
+      if (!weather.day && open) this.drawStars(snapshot, width, cover, t)
+
+      if (celestial.sun && sunProgress !== null) {
+        const low = clamp(1 - Math.sin(clamp(sunProgress) * Math.PI) + weather.twilight * 0.4)
+        const showRings = kind === "clear" && count === 0
+        drawSun(
+          snapshot,
+          celestial.sun.x,
+          celestial.sun.y + Math.sin(t * 0.4) * 2,
+          showRings ? 33 : 28,
+          low,
+          showRings,
+          t,
+        )
+      }
+
+      if (celestial.moon) {
+        drawMoon(
+          snapshot,
+          celestial.moon.x,
+          celestial.moon.y + Math.sin(t * 0.35) * 2,
+          weather.day ? 22 : count > 0 ? 26 : 28,
+          weather.phase,
+          weather.south,
+          weather.day,
+          t,
+        )
+      }
+
+      if (count > 0) {
+        const rimLight = this.resolveRimLight(weather, celestial, t)
+        this.drawClouds(snapshot, width, height, weather, kind, count, rimLight, t)
+      }
+
+      if (stormy) this.drawRain(snapshot, width, height, weather, kind, t)
+      if (kind === "snow") this.drawSnow(snapshot, width, height, weather, t)
+      if (kind === "fog") this.drawFog(snapshot, width, height, weather.day, t)
+    }
+
+    private resolveRimLight(
+      weather: SceneWeather,
+      celestial: ReturnType<typeof celestialPositions>,
+      t: number,
+    ): RimLight | null {
+      if (celestial.sun) {
+        const tw = weather.twilight
+        // Neutral-warm silver at midday, warming gently toward pearled gold near sunrise/sunset.
+        return {
+          x: celestial.sun.x,
+          y: celestial.sun.y + Math.sin(t * 0.4) * 2,
+          rim: blend(color("#ffffff"), color("#fff0e2"), tw * 0.85),
+          scatter: blend(color("#f0efe9"), color("#f5c9a8"), tw * 0.85),
+          strength: 1,
+        }
+      }
+      if (celestial.moon && !weather.day) {
+        const illumination = lunarIllumination(weather.phase)
+        return {
+          x: celestial.moon.x,
+          y: celestial.moon.y + Math.sin(t * 0.35) * 2,
+          rim: color("#eef4ff"),
+          scatter: color("#b9ccf5"),
+          strength: 0.35 + 0.65 * illumination,
+        }
+      }
+      return null
+    }
+
+    private drawStars(snapshot: Gtk.Snapshot, width: number, cover: number, t: number) {
+      const stars = Math.round(34 * (1 - cover * 0.45))
+      const moonInk = color(weatherColors.moon)
+      for (let i = 0; i < stars; i++) {
+        const x = (((i * 97 + 31) % 389) / 389) * width
+        const y = 38 + ((i * 71) % 230)
+        const hMask = clamp((x - 40) / 220, 0.2, 1)
+        const vMask = Math.exp(-Math.max(0, y - 180) / 85)
+        const twinkle = 0.62 + 0.38 * Math.sin(t * (0.65 + (i % 4) * 0.18) + i * 1.9)
+        const alpha = (0.36 + (i % 3) * 0.18) * twinkle * hMask * vMask
+        const radius = i % 5 === 0 ? 1.55 : i % 3 === 0 ? 1.15 : 0.85
+        if (i % 5 === 0) {
+          const halo = radius * 3.2
+          snapshot.append_radial_gradient(
+            rect(x - halo, y - halo, halo * 2, halo * 2),
+            point(x, y),
+            halo,
+            halo,
+            0,
+            1,
+            [
+              new Gsk.ColorStop({ offset: 0, color: withAlpha(moonInk, alpha * 0.65) }),
+              new Gsk.ColorStop({ offset: 1, color: withAlpha(moonInk, 0) }),
+            ],
+          )
+        }
+        disc(snapshot, x, y, radius, withAlpha(moonInk, alpha))
+      }
+    }
+
+    private drawClouds(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      kind: WeatherSceneKind,
+      count: number,
+      rimLight: RimLight | null,
+      t: number,
+    ) {
+      const paths = cumulusPaths()
+      const palette = cloudPalette(kind, weather.day, weather.twilight)
+      const dense = kind === "overcast" || kind === "rain" || kind === "storm" || kind === "snow"
+      const drift = 2.6 + Math.min(weather.wind ?? 10, 60) * 0.1
+      const span = width + 220
+      const farCount = Math.ceil(count / 2)
+      const lightning =
+        kind === "storm" && this.tick !== undefined ? lightningPulse(t) : { intensity: 0, seed: 0 }
+
+      const heroHeight = Math.min(height, 360)
+      pushHorizontalHeroMask(snapshot, width, heroHeight, dense ? 0.24 : 0.18, dense ? 0.54 : 0.48)
+
+      const collect = (start: number, end: number): CloudInstance[] => {
+        const items: CloudInstance[] = []
+        for (let i = start; i < end; i++) {
+          const depth = count > 1 ? i / (count - 1) : 1
+          const speed = drift * (0.7 + depth * 1.15) * (1 + (i % 3) * 0.08)
+          const seed = (i * 0.37 + (i % 2) * 0.23 + 0.19) % 1
+          const x = ((((seed * span + t * speed) % span) + span) % span) - 110
+          const y = 106 + depth * 130 + ((i * 29) % 24) - 12 + Math.sin(t * 0.24 + i * 1.7) * 3
+          const scale = (dense ? 1.12 : 0.96) + (1 - Math.abs(depth - 0.45)) * 0.18
+          const alpha = 0.9 + depth * 0.1
+          const top = blend(palette.farTop, palette.nearTop, depth)
+          const bottom = blend(palette.farBot, palette.nearBot, depth)
+          const shape = paths[(i * 2 + (depth > 0.5 ? 0 : 1)) % paths.length]
+
+          for (const ox of [x, x - span]) {
+            if (ox < -180 || ox > width + 180) continue
+            items.push({ path: shape, x: ox, y, scale, top, bottom, alpha })
           }
         }
+        return items
       }
-      if (kind === "fog") {
-        for (let i = 0; i < 3; i++) {
-          const y = 220 + i * 110 + Math.sin(t * 0.18 + i) * 12
-          glow(
-            snapshot,
-            width / 2 + Math.sin(t * 0.12 + i) * 65,
-            y,
-            width * 0.9,
-            color(weatherColors.cloud),
-          )
+
+      const farClouds = collect(0, farCount)
+      const nearClouds = collect(farCount, count)
+
+      if (rimLight) drawCloudRimHalos(snapshot, farClouds, rimLight, 4)
+      drawCloudBodies(snapshot, farClouds, 4, rimLight)
+
+      // Sheet lightning illuminates the storm deck from between the far and near cloud layers.
+      if (lightning.intensity > 0.005) {
+        const fx = width * 0.7 + ((lightning.seed % 3) - 1) * 26
+        const fy = 152 + (lightning.seed % 2) * 18
+        const glow = color("#8aa4eb")
+        const core = color("#e2e9ff")
+        snapshot.append_linear_gradient(rect(0, 0, width, 300), point(0, 0), point(0, 300), [
+          new Gsk.ColorStop({ offset: 0, color: withAlpha(glow, lightning.intensity * 0.34) }),
+          new Gsk.ColorStop({ offset: 1, color: withAlpha(glow, 0) }),
+        ])
+        ellipticalGlow(snapshot, fx, fy, 175, 76, glow, lightning.intensity * 0.78)
+        ellipticalGlow(snapshot, fx - 44, fy + 24, 96, 40, core, lightning.intensity * 0.68)
+        ellipticalGlow(
+          snapshot,
+          fx + 10,
+          fy - 4,
+          68,
+          30,
+          color("#ffffff"),
+          lightning.intensity * 0.9,
+        )
+      }
+
+      if (rimLight) drawCloudRimHalos(snapshot, nearClouds, rimLight, 1.7)
+      drawCloudBodies(snapshot, nearClouds, 1.7, rimLight)
+
+      if (lightning.intensity > 0.005) {
+        const fx = width * 0.7 + ((lightning.seed % 3) - 1) * 26
+        const fy = 162 + (lightning.seed % 2) * 18
+        ellipticalGlow(snapshot, fx, fy, 125, 48, color("#e2e9ff"), lightning.intensity * 0.28)
+      }
+
+      snapshot.pop()
+    }
+
+    private drawRain(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      kind: WeatherSceneKind,
+      t: number,
+    ) {
+      const rate = Math.sqrt(Math.max(weather.intensity ?? 0.3, 0.1))
+      const count = Math.round(clamp(16 + rate * 30, 18, kind === "storm" ? 96 : 76))
+      const fill = color(weatherColors.rain)
+      const fall = 250 + rate * 40
+      const sway = 46 + Math.min(weather.wind ?? 12, 60) * 0.5
+      const tilt = rainTiltDegrees(sway, fall)
+
+      pushHorizontalHeroMask(snapshot, width, Math.min(height, 420), 0.12, 0.3, 0.7)
+      for (let i = 0; i < count; i++) {
+        const speed = fall + (i % 5) * 26
+        const y = ((i * 139 + t * speed) % (Math.min(height, 420) + 110)) - 60
+        const x = ((((i * 83 - t * sway) % (width + 80)) + width + 80) % (width + 80)) - 40
+        const alpha = (0.34 + (i % 4) * 0.11) * Math.exp(-Math.max(0, y - 220) / 95)
+        if (alpha < 0.01) continue
+        const length = 15 + rate * 3 + (i % 3) * 5
+        snapshot.save()
+        snapshot.translate(point(x, y))
+        snapshot.rotate(tilt)
+        snapshot.append_linear_gradient(
+          rect(-0.65, 0, 1.3, length),
+          point(0, 0),
+          point(0, length),
+          [
+            new Gsk.ColorStop({ offset: 0, color: withAlpha(fill, 0) }),
+            new Gsk.ColorStop({ offset: 0.45, color: withAlpha(fill, alpha) }),
+            new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, alpha * 0.25) }),
+          ],
+        )
+        snapshot.restore()
+      }
+      snapshot.pop()
+    }
+
+    private drawSnow(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      t: number,
+    ) {
+      const rate = Math.sqrt(Math.max(weather.intensity ?? 0.3, 0.1))
+      const count = Math.round(clamp(30 + rate * 28, 32, 84))
+      const white = color("#ffffff")
+      const snowTint = color("#d9f0ff")
+      const drift = 5 + Math.min(weather.wind ?? 8, 40) * 0.2
+      const spanY = Math.min(height, 400) + 80
+
+      pushHorizontalHeroMask(snapshot, width, Math.min(height, 400), 0.22, 0.48, 0.72)
+      for (let i = 0; i < count; i++) {
+        const near = i % 3 === 0
+        const speed = (near ? 34 : 20) + (i % 5) * 4
+        const y = ((i * 97 + t * speed) % spanY) - 40
+        const sway = Math.sin(t * (near ? 0.9 : 0.55) + i * 1.7) * (near ? 14 : 8)
+        const x =
+          ((((i * 83 - t * (near ? drift * 1.4 : drift * 0.7) + sway) % (width + 60)) +
+            width +
+            60) %
+            (width + 60)) -
+          30
+        const alpha = (near ? 0.84 : 0.48) * Math.exp(-Math.max(0, y - 220) / 80)
+        if (alpha < 0.01) continue
+        const r = (near ? 2.25 + (i % 2) * 0.55 : 1.3 + (i % 2) * 0.35) * 1.4
+        snapshot.append_radial_gradient(rect(x - r, y - r, r * 2, r * 2), point(x, y), r, r, 0, 1, [
+          new Gsk.ColorStop({ offset: 0, color: withAlpha(white, alpha) }),
+          new Gsk.ColorStop({ offset: 0.55, color: withAlpha(snowTint, alpha * 0.78) }),
+          new Gsk.ColorStop({ offset: 1, color: withAlpha(snowTint, 0) }),
+        ])
+      }
+      snapshot.pop()
+    }
+
+    private drawFog(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      day: boolean,
+      t: number,
+    ) {
+      const bands = day
+        ? [
+            { y: 122, amp: 14, freq: 0.012, sp: 0.14, h: 64, col: color("#aab6cf"), a: 0.36 },
+            { y: 162, amp: 16, freq: 0.015, sp: -0.18, h: 74, col: color("#d4dff2"), a: 0.46 },
+            { y: 202, amp: 13, freq: 0.011, sp: 0.22, h: 64, col: color("#8c98b3"), a: 0.42 },
+            { y: 234, amp: 10, freq: 0.017, sp: -0.16, h: 52, col: color("#dfe8f7"), a: 0.38 },
+          ]
+        : [
+            { y: 124, amp: 14, freq: 0.012, sp: 0.14, h: 64, col: color("#6f7ca0"), a: 0.36 },
+            { y: 164, amp: 16, freq: 0.015, sp: -0.18, h: 72, col: color("#8a98bd"), a: 0.44 },
+            { y: 204, amp: 13, freq: 0.011, sp: 0.22, h: 62, col: color("#5a678a"), a: 0.42 },
+            { y: 236, amp: 10, freq: 0.017, sp: -0.16, h: 52, col: color("#99a8cf"), a: 0.36 },
+          ]
+
+      const white = color("#ffffff")
+      // Confine fog bands cleanly to the hero region so cards below stay crisp.
+      snapshot.push_mask(Gsk.MaskMode.ALPHA)
+      snapshot.append_linear_gradient(rect(0, 80, width, 220), point(0, 90), point(0, 295), [
+        new Gsk.ColorStop({ offset: 0, color: withAlpha(white, 0.35) }),
+        new Gsk.ColorStop({ offset: 0.25, color: white }),
+        new Gsk.ColorStop({ offset: 0.76, color: withAlpha(white, 0.85) }),
+        new Gsk.ColorStop({ offset: 1, color: withAlpha(white, 0) }),
+      ])
+      snapshot.pop()
+
+      pushHorizontalHeroMask(snapshot, width, Math.min(height, 320), 0.28, 0.58, 0.75)
+
+      snapshot.push_blur(9)
+      for (let i = 0; i < bands.length; i++) {
+        const band = bands[i]
+        const builder = Gsk.PathBuilder.new()
+        builder.move_to(-20, band.y + band.h)
+        for (let x = -20; x <= width + 20; x += 12) {
+          const y =
+            band.y +
+            Math.sin(x * band.freq + i * 1.9 + t * band.sp) * band.amp * 0.65 +
+            Math.cos(x * band.freq * 1.9 - t * band.sp * 1.2) * band.amp * 0.35
+          builder.line_to(x, y)
         }
+        builder.line_to(width + 20, band.y + band.h)
+        builder.close()
+        const path = builder.to_path()
+
+        snapshot.push_fill(path, Gsk.FillRule.WINDING)
+        snapshot.append_linear_gradient(
+          rect(-20, band.y - band.amp, width + 40, band.h + band.amp),
+          point(0, band.y - band.amp),
+          point(0, band.y + band.h),
+          [
+            new Gsk.ColorStop({ offset: 0, color: withAlpha(band.col, band.a) }),
+            new Gsk.ColorStop({ offset: 0.45, color: withAlpha(band.col, band.a * 0.72) }),
+            new Gsk.ColorStop({ offset: 1, color: withAlpha(band.col, 0) }),
+          ],
+        )
+        snapshot.pop()
       }
-      if (kind === "storm" && this.tick !== undefined) {
-        const lightning = t % 15
-        const alpha =
-          lightning > 8 && lightning < 8.18 ? Math.sin(((lightning - 8) / 0.18) * Math.PI) * 0.3 : 0
-        if (alpha > 0) {
-          snapshot.append_color(
-            withAlpha(color("#d4d4ff"), alpha * 0.25),
-            rect(0, 0, width, height),
-          )
-          const cr = snapshot.append_cairo(rect(width * 0.6, 180, 80, 180))
-          cr.setSourceRGBA(0.83, 0.83, 1, alpha)
-          cr.moveTo(width * 0.7, 185)
-          cr.lineTo(width * 0.64, 247)
-          cr.lineTo(width * 0.71, 238)
-          cr.lineTo(width * 0.65, 300)
-          cr.lineTo(width * 0.8, 221)
-          cr.lineTo(width * 0.72, 228)
-          cr.closePath()
-          cr.fill()
-          cr.$dispose()
-        }
-      }
+      snapshot.pop()
+
+      snapshot.pop()
+      snapshot.pop()
     }
   },
 )

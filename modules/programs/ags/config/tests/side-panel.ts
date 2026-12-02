@@ -752,7 +752,29 @@ app.start({
         "The weather page should include the sun and moon paths",
       )
       weatherScroll.vadjustment.value = 0
+      await wait(40)
       const scene = all.find((widget) => widget.has_css_class("weather-scene"))!
+      const sceneFrame = widgetFrame(scene, window)
+      const topAlpha =
+        sceneFrame.pixels[
+          20 * sceneFrame.stride + Math.floor(sceneFrame.width / 2) * sceneFrame.channels + 3
+        ]
+      check(
+        topAlpha > 0 && topAlpha < 250,
+        `The weather sky wash should stay translucent over the frosted panel: alpha=${topAlpha}`,
+      )
+      if (sceneFrame.height > 460) {
+        const bottomAlpha =
+          sceneFrame.pixels[
+            (sceneFrame.height - 20) * sceneFrame.stride +
+              Math.floor(sceneFrame.width / 2) * sceneFrame.channels +
+              3
+          ]
+        check(
+          bottomAlpha === 0,
+          `The weather scene must fade to transparent below the hero to preserve blur: alpha=${bottomAlpha}`,
+        )
+      }
       const paintable = new Gtk.WidgetPaintable({ widget: scene })
       let animationFrames = 0
       const framesChanged = paintable.connect("invalidate-contents", () => animationFrames++)

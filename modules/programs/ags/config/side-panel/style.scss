@@ -143,8 +143,12 @@ window.SidePanel {
   }
   .weather-header {
     padding: 20px 14px 12px;
+    text-shadow: 0 1px 6px #{"alpha(@background, 0.35)"};
     .panel-title {
       font-size: 20px;
+    }
+    .muted {
+      color: #{"alpha(@foreground, 0.72)"};
     }
   }
   .weather-location-search {
@@ -153,18 +157,14 @@ window.SidePanel {
   .weather-content {
     padding: 0 16px 20px;
   }
-  // The scene draws no text: its colour is the background its sky fades into.
-  .weather-scene {
-    color: #{"@background"};
-  }
   .weather-hero {
     min-height: 236px;
     padding: 8px 4px 28px;
-    text-shadow: 0 2px 10px #{"alpha(@background, 0.35)"};
+    text-shadow: 0 2px 10px #{"alpha(@background, 0.42)"};
   }
   .weather-local-time {
     font-size: 12px;
-    color: #{"alpha(@foreground, 0.72)"};
+    color: #{"alpha(@foreground, 0.75)"};
   }
   .hero-temperature {
     margin: -6px 0 -10px -4px;
@@ -180,13 +180,13 @@ window.SidePanel {
     margin-top: 4px;
     font-size: 13px;
     font-feature-settings: "tnum";
-    color: #{"alpha(@foreground, 0.78)"};
+    color: #{"alpha(@foreground, 0.8)"};
   }
   .weather-section {
     padding: 14px 16px;
-    border: 1px solid #{"alpha(@foreground, 0.07)"};
+    border: 1px solid #{"alpha(@foreground, 0.08)"};
     border-radius: 20px;
-    background: #{"alpha(mix(@background, @foreground, 0.03), 0.78)"};
+    background: #{"alpha(@foreground, 0.05)"};
   }
 
   .trend-card {

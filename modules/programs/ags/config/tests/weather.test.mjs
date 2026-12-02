@@ -27,6 +27,13 @@ import {
   weatherSceneKind,
   windDirection,
 } from "../services/weather-state.ts"
+import {
+  celestialPositions,
+  cloudLayerCount,
+  lightningPulse,
+  rainTiltDegrees,
+  sceneFrameIntervalUs,
+} from "../side-panel/weather-scene-math.ts"
 
 function response() {
   return {
@@ -614,4 +621,44 @@ test("bar weather cues surface only actionable nowcast, air quality, daytime UV,
     weatherBarCue(make({ current: { temperature: 28, feelsLike: 32 } }), null, start * 1000),
     { kind: "feels-warm", text: "feels 32°" },
   )
+})
+
+test("weather scene separates daytime sun and moon when their arcs coincide", () => {
+  const width = 400
+  const coinciding = celestialPositions(width, 0.5, 0.52)
+  assert.ok(coinciding.sun && coinciding.moon)
+  assert.ok(coinciding.sun.x >= width * 0.64, "Sun should stay clear of the left-aligned hero text")
+  const gap = Math.hypot(coinciding.moon.x - coinciding.sun.x, coinciding.moon.y - coinciding.sun.y)
+  assert.ok(gap >= 78, `Coinciding sun and moon should not overlap (gap=${gap})`)
+  assert.ok(coinciding.moon.y >= 100, "Offset moon must remain below the header")
+
+  const apart = celestialPositions(width, 0.1, 0.9)
+  assert.ok(apart.sun && apart.moon)
+  assert.ok(Math.hypot(apart.moon.x - apart.sun.x, apart.moon.y - apart.sun.y) >= 70)
+})
+
+test("weather scene aligns rain tilt with wind velocity, varies lightning strikes and throttles static skies", () => {
+  assert.ok(rainTiltDegrees(46, 290) < rainTiltDegrees(76, 290))
+  assert.ok(Math.abs(rainTiltDegrees(100, 100) - 45) < 1e-6)
+  assert.equal(rainTiltDegrees(50, 0), 0)
+
+  const quiet = lightningPulse(1)
+  const primary = lightningPulse(3.68)
+  const secondary = lightningPulse(3.96)
+  const nextStrike = lightningPulse(14.68)
+  assert.equal(quiet.intensity, 0)
+  assert.ok(primary.intensity > 0.8)
+  assert.ok(secondary.intensity > 0.5 && secondary.intensity < primary.intensity)
+  assert.notEqual(primary.seed, nextStrike.seed)
+
+  assert.equal(cloudLayerCount("clear", 0), 0)
+  assert.ok(cloudLayerCount("partly-cloudy", 0.5) >= 4)
+  assert.equal(cloudLayerCount("overcast", 0.95), 7)
+
+  // Clear cloudless skies throttle to 10 fps, while transitions and active weather run at 30 fps.
+  assert.equal(sceneFrameIntervalUs("clear", 0, false, false), 100_000)
+  assert.equal(sceneFrameIntervalUs("clear", 0, false, true), 33_333)
+  assert.equal(sceneFrameIntervalUs("partly-cloudy", 0.5, false, false), 33_333)
+  assert.equal(sceneFrameIntervalUs("overcast", 0.9, true, false), null)
+  assert.equal(sceneFrameIntervalUs("unknown", 0, false, false), null)
 })
