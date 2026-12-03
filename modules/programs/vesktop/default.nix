@@ -81,8 +81,9 @@
           transparent = true;
           plugins = {
             alwaysExpandRoles.enable = true;
+            betterYouTubeEmbeds.enable = true;
             characterCounter.enable = true;
-            expressionCloner.enable = true;
+            expressionManager.enable = true;
             gameActivityToggle.enable = true;
             memberCount.enable = true;
             mentionAvatars.enable = true;
@@ -92,7 +93,6 @@
             previewMessage.enable = true;
             showTimeoutDuration.enable = true;
             typingIndicator.enable = true;
-            youtubeAdblock.enable = true;
           };
         };
 
