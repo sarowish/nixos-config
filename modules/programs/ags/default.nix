@@ -11,7 +11,7 @@ let
       tray
       notifd
       pkgs.mpc
-      pkgs.nodejs
+      pkgs.nodejs-slim
       pkgs.libsoup_3
       pkgs.glib-networking
       inputs.niri-pkgs.packages.${system}.niri-unstable
