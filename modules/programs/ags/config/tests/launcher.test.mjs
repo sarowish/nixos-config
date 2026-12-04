@@ -107,14 +107,14 @@ test("fuzzyMatch preserves valid UTF-16 highlight offsets when case folding expa
   assert.deepEqual(hit.indices, [0, 9])
   assert.equal(
     highlightMarkup("İstanbul Map", hit.indices, "#d3d372"),
-    '<span foreground="#d3d372" weight="600">İ</span>stanbul <span foreground="#d3d372" weight="600">M</span>ap',
+    '<span foreground="#d3d372">İ</span>stanbul <span foreground="#d3d372">M</span>ap',
   )
 })
 
-test("highlightMarkup escapes XML entities and merges contiguous matched indices", () => {
+test("highlightMarkup escapes XML entities, merges contiguous matches, and avoids font attributes that break kerning", () => {
   assert.equal(
     highlightMarkup("Q&A <Tool>", [0, 1, 2], "#d3d372"),
-    '<span foreground="#d3d372" weight="600">Q&amp;A</span> &lt;Tool&gt;',
+    '<span foreground="#d3d372">Q&amp;A</span> &lt;Tool&gt;',
   )
   assert.equal(highlightMarkup("Plain & Simple", [], "#d3d372"), "Plain &amp; Simple")
 })

@@ -437,11 +437,14 @@ export function escapePangoMarkup(text: string): string {
     .replace(/'/g, "&apos;")
 }
 
+// Only set foreground color (never font-affecting attributes like weight):
+// Pango splits shaping runs at font attribute boundaries even when the weight
+// matches, which breaks kerning (e.g. "to" in "Vesktop" / "btop") and shifts
+// following glyphs as the user types.
 export function highlightMarkup(
   text: string,
   indices: readonly number[],
   accentHex: string,
-  weight: "500" | "600" = "600",
 ): string {
   if (!text) return ""
   if (indices.length === 0) return escapePangoMarkup(text)
@@ -454,9 +457,7 @@ export function highlightMarkup(
   const flush = (end: number) => {
     if (end <= runStart) return
     const chunk = escapePangoMarkup(text.slice(runStart, end))
-    out += inHighlight
-      ? `<span foreground="${accentHex}" weight="${weight}">${chunk}</span>`
-      : chunk
+    out += inHighlight ? `<span foreground="${accentHex}">${chunk}</span>` : chunk
   }
 
   for (let i = 1; i < text.length; i++) {

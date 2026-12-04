@@ -124,10 +124,10 @@ export function createLauncher({
     const nameLabel = textBox.get_first_child() as Gtk.Label
     const subtitleLabel = textBox.get_last_child() as Gtk.Label
 
-    nameLabel.set_markup(highlightMarkup(match.app.name, match.nameIndices, accentColor, "600"))
+    nameLabel.set_markup(highlightMarkup(match.app.name, match.nameIndices, accentColor))
     if (match.app.subtitle) {
       subtitleLabel.set_markup(
-        highlightMarkup(match.app.subtitle, match.subtitleIndices, accentColor, "500"),
+        highlightMarkup(match.app.subtitle, match.subtitleIndices, accentColor),
       )
       subtitleLabel.visible = true
     } else {
