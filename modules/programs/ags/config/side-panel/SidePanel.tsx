@@ -5,11 +5,13 @@ import { interval } from "ags/time"
 import GLib from "gi://GLib?version=2.0"
 import type { createPower } from "../services/power"
 import type { createWeather } from "../services/weather"
+import type { createMired } from "../services/mired"
 import type { createVolumeOsd } from "../services/volume-osd"
 import { registerOverlay } from "../widgets/overlays"
 import WeatherCard from "./WeatherCard"
 import WeatherPage from "./WeatherPage"
 import AudioControls from "./AudioControls"
+import { createMiredControls } from "./MiredControls"
 import PowerControls from "./PowerControls"
 import type { Notifications } from "../services/notifications"
 import { NotificationPage, NotificationSection } from "../notifications/NotificationHistory"
@@ -19,6 +21,7 @@ import type { PopupBounds } from "../notifications/NotificationPopups"
 export function createSidePanel({
   power,
   weather,
+  mired,
   volumeOsd,
   focusedOutput,
   openWallpapers,
@@ -28,6 +31,7 @@ export function createSidePanel({
 }: {
   power: ReturnType<typeof createPower>
   weather: ReturnType<typeof createWeather>
+  mired: ReturnType<typeof createMired>
   volumeOsd: ReturnType<typeof createVolumeOsd>
   focusedOutput: () => string | undefined
   openWallpapers: (monitor: Gdk.Monitor) => void
@@ -40,6 +44,7 @@ export function createSidePanel({
   const [now, setNow] = createState(Date.now())
   const [page, setPage] = createState<"controls" | "notifications" | "weather">("controls")
   const weatherActive = createComputed(() => open() && page() === "weather")
+  const miredControls = createMiredControls(mired)
   let progress = 0
   let target = 0
   let from = 0
@@ -144,6 +149,7 @@ export function createSidePanel({
               <image iconName="go-next-symbolic" pixelSize={16} />
             </box>
           </button>
+          {miredControls.widget}
           <AudioControls />
           <NotificationSection
             notifications={notifications}
@@ -203,9 +209,13 @@ export function createSidePanel({
     keymode: Astal.Keymode.NONE,
     child: content,
   })
-  const keys = new Gtk.EventControllerKey({ propagation_phase: Gtk.PropagationPhase.CAPTURE })
+  const keys = new Gtk.EventControllerKey({
+    name: "panel-keys",
+    propagation_phase: Gtk.PropagationPhase.CAPTURE,
+  })
   keys.connect("key-pressed", (_keys, key) => {
     if (key !== Gdk.KEY_Escape) return false
+    if (miredControls.cancelEdit()) return true
     close()
     return true
   })

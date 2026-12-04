@@ -13,6 +13,7 @@ import { createWorldClocks } from "./services/world-clocks"
 import { createWallpaperPicker } from "./wallpaper/WallpaperPicker"
 import { createPower } from "./services/power"
 import { createWeather } from "./services/weather"
+import { createMired } from "./services/mired"
 import { createSidePanel } from "./side-panel/SidePanel"
 import { createNotifications } from "./services/notifications"
 import { createNotificationPopups } from "./notifications/NotificationPopups"
@@ -109,6 +110,7 @@ app.start({
         createSidePanel({
           power: createPower(),
           weather: services.weather,
+          mired: createMired(),
           volumeOsd: services.volumeOsd,
           focusedOutput,
           openWallpapers: (monitor) => wallpaperPicker?.open(monitor),

@@ -10,6 +10,8 @@ import { createSidePanel } from "../side-panel/SidePanel"
 import { createVolumeOsd } from "../services/volume-osd"
 import type { createPower } from "../services/power"
 import type { createWeather } from "../services/weather"
+import type { createMired, MiredState } from "../services/mired"
+import { temperaturePosition } from "../services/mired-temperature"
 import type { Forecast, WeatherLocation } from "../services/weather-state"
 import type { ShutdownSchedule } from "../services/power-state"
 import { registerOverlay } from "../widgets/overlays"
@@ -112,6 +114,13 @@ app.start({
       let setWeatherResults!: (value: WeatherLocation[]) => void
       let selectedCity: WeatherLocation | undefined
       let setSchedule!: (value: ShutdownSchedule | null) => void
+      let setMiredState!: (value: MiredState) => void
+      let setMiredError!: (value: string) => void
+      const miredCalls: Array<{
+        kind: "applyTemperature" | "scrubTemperature" | "applyIdentity"
+        value: number | boolean
+        durationMs?: number
+      }> = []
       let dismissPanel!: () => void
       let launched: Gdk.Monitor | undefined
       const scheduleRequests: number[] = []
@@ -206,9 +215,52 @@ app.start({
             0,
           )
         fixture.state.setDnd(false)
+        const [miredState, updateMiredState] = createState<MiredState>({
+          owner: null,
+          available: false,
+          temperature: null,
+          identity: true,
+        })
+        const [miredError, updateMiredError] = createState("")
+        setMiredState = updateMiredState
+        setMiredError = updateMiredError
+        const mired: ReturnType<typeof createMired> = {
+          state: miredState,
+          error: miredError,
+          applyTemperature: async (kelvin, durationMs = -1) => {
+            miredCalls.push({ kind: "applyTemperature", value: kelvin, durationMs })
+            updateMiredError("")
+            updateMiredState({
+              ...miredState.peek(),
+              temperature: kelvin,
+              identity: false,
+            })
+            return true
+          },
+          scrubTemperature: async (kelvin) => {
+            miredCalls.push({ kind: "scrubTemperature", value: kelvin, durationMs: 0 })
+            updateMiredError("")
+            updateMiredState({
+              ...miredState.peek(),
+              temperature: kelvin,
+              identity: false,
+            })
+            return true
+          },
+          applyIdentity: async (identity, durationMs = -1) => {
+            miredCalls.push({ kind: "applyIdentity", value: identity, durationMs })
+            updateMiredError("")
+            updateMiredState({
+              ...miredState.peek(),
+              identity,
+            })
+            return true
+          },
+        }
         panel = createSidePanel({
           power,
           weather,
+          mired,
           notifications: fixture.notifications,
           onGeometry: notificationPopups.setPanelGeometry,
           popupBounds: notificationPopups.bounds,
@@ -1225,6 +1277,148 @@ app.start({
       const wallpaper = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("wallpaper-shortcut"),
       ) as Gtk.Button
+      const miredCard = all.find((widget) => widget.has_css_class("mired-card")) as Gtk.Box
+      const audioCard = all.find((widget) => widget.has_css_class("audio-card")) as Gtk.Box
+      const miredToggle = widgets(miredCard).find((widget) =>
+        widget.has_css_class("mired-toggle"),
+      ) as Gtk.Button
+      const miredEntry = widgets(miredCard).find((widget) =>
+        widget.has_css_class("mired-value"),
+      ) as Gtk.Entry
+      const miredScale = widgets(miredCard).find(
+        (widget): widget is Gtk.Scale =>
+          widget instanceof Gtk.Scale && widget.has_css_class("mired-slider"),
+      )!
+      const miredStatus = widgets(miredCard).find((widget) =>
+        widget.has_css_class("mired-status"),
+      ) as Gtk.Label
+      check(
+        Boolean(miredCard && audioCard && miredCard.get_next_sibling() === audioCard),
+        "Mired card must sit directly above the Sound card",
+      )
+      check(
+        !miredToggle.sensitive &&
+          !miredEntry.sensitive &&
+          !miredScale.sensitive &&
+          miredStatus.visible &&
+          miredStatus.label === "mired isn't running",
+        "Mired card must stay visible and disabled when mired is unavailable",
+      )
+      setMiredState({ owner: ":1.5", available: true, temperature: 4800, identity: false })
+      await wait(30)
+      check(
+        miredToggle.sensitive &&
+          miredEntry.sensitive &&
+          miredScale.sensitive &&
+          miredEntry.text === "4800" &&
+          !miredStatus.visible &&
+          (miredToggle.get_child() as Gtk.Image).icon_name === "night-light-symbolic",
+        "Mired controls must enable and adopt daemon state when mired connects",
+      )
+      miredToggle.emit("clicked")
+      await wait(20)
+      check(
+        miredCalls.at(-1)?.kind === "applyIdentity" &&
+          miredCalls.at(-1)?.value === true &&
+          miredCalls.at(-1)?.durationMs === -1 &&
+          miredCard.has_css_class("mired-off") &&
+          (miredToggle.get_child() as Gtk.Image).icon_name === "night-light-disabled-symbolic" &&
+          miredStatus.visible &&
+          miredStatus.label === "Filter off · Original colours",
+        "Filter toggle must call ApplyIdentity with default transition and show filter-off state",
+      )
+      // Keyboard step turns the filter back on with default transition.
+      miredScale.emit("change-value", Gtk.ScrollType.STEP_UP, 0)
+      await wait(20)
+      check(
+        miredCalls.at(-1)?.kind === "applyTemperature" &&
+          miredCalls.at(-1)?.value === 4900 &&
+          miredCalls.at(-1)?.durationMs === -1 &&
+          miredEntry.text === "4900" &&
+          !miredCard.has_css_class("mired-off"),
+        "Keyboard slider steps must call ApplyTemperature with default transition",
+      )
+      // Pointer tracking must use EventControllerLegacy so Gtk.Range's drag gesture cannot cancel it.
+      let miredPointer: Gtk.EventControllerLegacy | undefined
+      let competingDrag = false
+      const scaleControllers = miredScale.observe_controllers()
+      for (let i = 0; i < scaleControllers.get_n_items(); i++) {
+        const controller = scaleControllers.get_item(i)
+        if (
+          controller instanceof Gtk.EventControllerLegacy &&
+          controller.name === "mired-pointer" &&
+          controller.propagation_phase === Gtk.PropagationPhase.CAPTURE
+        )
+          miredPointer = controller
+        if (
+          controller instanceof Gtk.GestureDrag &&
+          controller.propagation_phase === Gtk.PropagationPhase.CAPTURE
+        )
+          competingDrag = true
+      }
+      check(
+        Boolean(miredPointer) && !competingDrag,
+        "Mired slider must observe pointer events via capture EventControllerLegacy, not a competing GestureDrag",
+      )
+      miredScale.emit("change-value", Gtk.ScrollType.JUMP, temperaturePosition(3500))
+      await wait(20)
+      check(
+        miredEntry.text === "3500" &&
+          miredCalls.at(-1)?.kind === "applyTemperature" &&
+          miredCalls.at(-1)?.value === 3500 &&
+          miredCalls.at(-1)?.durationMs === -1,
+        "A discrete slider jump must call ApplyTemperature with default transition",
+      )
+      setMiredState({ owner: ":1.5", available: true, temperature: 4900, identity: false })
+      await wait(20)
+      setMiredError("daemon refused change")
+      await wait(20)
+      check(
+        miredStatus.visible && miredStatus.label === "daemon refused change",
+        "Mired card must surface daemon errors below the slider",
+      )
+      setMiredError("")
+      // Invalid readout entry shows validation, and Escape cancels without closing the panel.
+      const callsBeforeEdit = miredCalls.length
+      miredEntry.grab_focus()
+      miredEntry.text = "999"
+      miredEntry.emit("activate")
+      await wait(20)
+      check(
+        miredCalls.length === callsBeforeEdit &&
+          miredCard.has_css_class("mired-invalid") &&
+          miredStatus.visible &&
+          miredStatus.label.includes("1000 to 25000"),
+        "Out-of-range Kelvin entry must show validation without calling mired",
+      )
+      let panelKeys: Gtk.EventControllerKey | undefined
+      const windowControllers = window.observe_controllers()
+      for (let i = 0; i < windowControllers.get_n_items(); i++) {
+        const controller = windowControllers.get_item(i)
+        if (controller instanceof Gtk.EventControllerKey && controller.name === "panel-keys")
+          panelKeys = controller
+      }
+      check(Boolean(panelKeys), "Side panel must have an Escape key controller")
+      panelKeys!.emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+      await wait(30)
+      check(
+        window.visible &&
+          miredEntry.text === "4900" &&
+          !miredCard.has_css_class("mired-invalid") &&
+          window.get_focus() === miredToggle,
+        "Escape during Kelvin edit must cancel the edit and unfocus without closing the panel",
+      )
+      miredEntry.grab_focus()
+      miredEntry.text = "4800"
+      miredEntry.emit("activate")
+      await wait(20)
+      check(
+        miredCalls.at(-1)?.kind === "applyTemperature" &&
+          miredCalls.at(-1)?.value === 4800 &&
+          miredCalls.at(-1)?.durationMs === -1 &&
+          miredEntry.text === "4800",
+        "Committing a valid Kelvin readout must call ApplyTemperature with default transition",
+      )
       wallpaper.emit("clicked")
       await wait(300)
       check(
