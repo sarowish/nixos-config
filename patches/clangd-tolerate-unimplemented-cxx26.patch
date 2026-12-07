@@ -1,0 +1,249 @@
+diff --git a/clangd/CodeCompletionStrings.cpp b/clangd/CodeCompletionStrings.cpp
+index dc86be60a..074a6124c 100644
+--- a/clangd/CodeCompletionStrings.cpp
++++ b/clangd/CodeCompletionStrings.cpp
+@@ -63,6 +63,18 @@ bool looksLikeDocComment(llvm::StringRef CommentText) {
+   return CommentText.find_first_not_of("/*-= \t\r\n") != llvm::StringRef::npos;
+ }
+ 
++// Whether RC comes from where clangd expects comments: not from the preamble,
++// which leaves them out because they are racy and slow to load. Modules do
++// carry their comments, which may also be loaded.
++[[maybe_unused]] bool isFromExpectedSource(const SourceManager &SM,
++                                           const RawComment &RC) {
++  if (!SM.isLoadedSourceLocation(RC.getBeginLoc()))
++    return true;
++  // A location loaded from a module, rather than from a PCH such as the
++  // preamble, has the module's name.
++  return !SM.getModuleImportLoc(RC.getBeginLoc()).second.empty();
++}
++
+ // Determine whether the completion string should be patched
+ // to replace the last placeholder with $0.
+ bool shouldPatchPlaceholder0(CodeCompletionResult::ResultKind ResultKind,
+@@ -123,9 +135,7 @@ std::string getDeclComment(const ASTContext &Ctx, const NamedDecl &Decl) {
+     if (!RC)
+       return "";
+ 
+-    // Sanity check that the comment does not come from the PCH. We choose to
+-    // not write them into PCH, because they are racy and slow to load.
+-    assert(!Ctx.getSourceManager().isLoadedSourceLocation(RC->getBeginLoc()));
++    assert(isFromExpectedSource(Ctx.getSourceManager(), *RC));
+ 
+     std::string DeclDoc =
+         RC->getFormattedText(Ctx.getSourceManager(), Ctx.getDiagnostics());
+@@ -147,9 +157,7 @@ std::string getDeclComment(const ASTContext &Ctx, const NamedDecl &Decl) {
+     RC = getCompletionComment(Ctx, &Decl);
+     if (!RC)
+       return "";
+-    // Sanity check that the comment does not come from the PCH. We choose to
+-    // not write them into PCH, because they are racy and slow to load.
+-    assert(!Ctx.getSourceManager().isLoadedSourceLocation(RC->getBeginLoc()));
++    assert(isFromExpectedSource(Ctx.getSourceManager(), *RC));
+     Doc = RC->getFormattedText(Ctx.getSourceManager(), Ctx.getDiagnostics());
+     if (!looksLikeDocComment(Doc))
+       return "";
+diff --git a/clangd/ModulesBuilder.cpp b/clangd/ModulesBuilder.cpp
+index 6e47122bd..a5f52c872 100644
+--- a/clangd/ModulesBuilder.cpp
++++ b/clangd/ModulesBuilder.cpp
+@@ -558,7 +558,10 @@ bool IsModuleFileUpToDate(PathRef ModuleFilePath,
+       CodeGenOpts, {},
+       /*isysroot=*/"",
+       /*DisableValidationKind=*/DisableValidationForModuleKind::None,
+-      /*AllowASTWithCompilerErrors=*/false,
++      // This only checks whether the BMI is stale. A BMI with errors exists
++      // only if its build allowed them (see buildModuleFile), so it is as
++      // usable as when it was built.
++      /*AllowASTWithCompilerErrors=*/true,
+       /*AllowConfigurationMismatch=*/false,
+       /*ValidateSystemInputs=*/false,
+       /*ForceValidateUserInputs=*/true,
+@@ -647,10 +650,19 @@ buildModuleFile(llvm::StringRef ModuleName, PathRef ModuleUnitFileName,
+   if (!Clang)
+     return llvm::createStringError("Failed to prepare compiler instance");
+ 
++  // With -fallow-pcm-with-compiler-errors, the BMI is written despite errors
++  // (it records that it has them), so files importing the module still see
++  // every declaration clang recovered.
++  const bool AllowErrors = Clang->getFrontendOpts().AllowPCMWithCompilerErrors;
++
+   GenerateReducedModuleInterfaceAction Action;
+   Clang->ExecuteAction(Action);
+ 
+-  if (Clang->getDiagnostics().hasErrorOccurred()) {
++  if (Clang->getDiagnostics().hasErrorOccurred() && AllowErrors) {
++    clangd::vlog("Built {0} despite compile errors, as "
++                 "-fallow-pcm-with-compiler-errors allows",
++                 ModuleUnitFileName);
++  } else if (Clang->getDiagnostics().hasErrorOccurred()) {
+     std::string Cmds;
+     for (const auto &Arg : Inputs.CompileCommand.CommandLine) {
+       if (!Cmds.empty())
+diff --git a/clangd/unittests/HoverTests.cpp b/clangd/unittests/HoverTests.cpp
+index e0773708d..ae0b8d137 100644
+--- a/clangd/unittests/HoverTests.cpp
++++ b/clangd/unittests/HoverTests.cpp
+@@ -4864,6 +4864,30 @@ TEST(Hover, PREDEFINEMACROS_TEST(GlobalVarIntCastNoCrash)) {
+   EXPECT_EQ(*HI->Value, "&global_var");
+ }
+ 
++// Under -ftolerate-unimplemented-cxx26, hovering over what a reflection
++// names describes it, not the expression clang keeps for it.
++TEST(Hover, UnimplementedCXX26Reflection) {
++  Annotations T(R"cpp(
++  template <class> struct Box {};
++  template <decltype(@@int)> int take();
++  int x = take<@@Bo^x>();
++  )cpp");
++
++  // Reflections are written @@ above, as Annotations takes ^ for the point.
++  std::string Code = T.code().str();
++  for (size_t At = Code.find("@@"); At != std::string::npos;
++       At = Code.find("@@", At))
++    Code.replace(At, 2, "^^");
++  TestTU TU = TestTU::withCode(Code);
++  TU.ExtraArgs = {"-std=c++26", "-Xclang", "-ftolerate-unimplemented-cxx26"};
++  auto AST = TU.build();
++  auto H = getHover(AST, T.point(), format::getLLVMStyle(), nullptr);
++
++  ASSERT_TRUE(H);
++  EXPECT_EQ(H->Name, "Box");
++  EXPECT_FALSE(H->Value);
++}
++
+ TEST(Hover, Typedefs) {
+   Annotations T(R"cpp(
+   template <bool X, typename T, typename F>
+diff --git a/clangd/unittests/PrerequisiteModulesTest.cpp b/clangd/unittests/PrerequisiteModulesTest.cpp
+index f163e248c..de808f54f 100644
+--- a/clangd/unittests/PrerequisiteModulesTest.cpp
++++ b/clangd/unittests/PrerequisiteModulesTest.cpp
+@@ -13,6 +13,7 @@
+ 
+ #include "Annotations.h"
+ #include "CodeComplete.h"
++#include "CodeCompletionStrings.h"
+ #include "Compiler.h"
+ #include "ModulesBuilder.h"
+ #include "Preamble.h"
+@@ -627,6 +628,49 @@ import A;
+   EXPECT_TRUE(D.isFromASTFile());
+ }
+ 
++// With -fallow-pcm-with-compiler-errors, a module with errors is still built,
++// and files importing it see its declarations and their comments.
++TEST_F(PrerequisiteModulesTests, ModuleWithErrorsWhenAllowed) {
++  MockDirectoryCompilationDatabase CDB(TestDir, FS);
++  CDB.ExtraClangFlags.push_back("-Xclang");
++  CDB.ExtraClangFlags.push_back("-fallow-pcm-with-compiler-errors");
++
++  CDB.addFile("A.cppm", R"cpp(
++export module A;
++int broken = undeclared;
++/// Prints A.
++export void printA();
++  )cpp");
++
++  CDB.addFile("Use.cpp", R"cpp(
++import A;
++)cpp");
++
++  ModulesBuilder Builder(CDB);
++
++  ParseInputs Use = getInputs("Use.cpp", CDB);
++  Use.ModulesManager = &Builder;
++
++  std::unique_ptr<CompilerInvocation> CI =
++      buildCompilerInvocation(Use, DiagConsumer);
++  ASSERT_TRUE(CI);
++
++  auto Preamble =
++      buildPreamble(getFullPath("Use.cpp"), *CI, Use, /*InMemory=*/true,
++                    /*Callback=*/nullptr);
++  ASSERT_TRUE(Preamble);
++  ASSERT_TRUE(Preamble->RequiredModules);
++  EXPECT_TRUE(Preamble->RequiredModules->canReuse(*CI, FS.view(TestDir)));
++
++  auto AST = ParsedAST::build(getFullPath("Use.cpp"), Use, std::move(CI), {},
++                              Preamble);
++  ASSERT_TRUE(AST);
++
++  const NamedDecl &D = findDecl(*AST, "printA");
++  EXPECT_TRUE(D.isFromASTFile());
++  EXPECT_EQ(getDeclComment(AST->getASTContext(), D), "Prints A.");
++}
++
+ // An end to end test for code complete in modules
+ TEST_F(PrerequisiteModulesTests, CodeCompleteTest) {
+   MockDirectoryCompilationDatabase CDB(TestDir, FS);
+diff --git a/clangd/unittests/XRefsTests.cpp b/clangd/unittests/XRefsTests.cpp
+index dce033af7..697328dc2 100644
+--- a/clangd/unittests/XRefsTests.cpp
++++ b/clangd/unittests/XRefsTests.cpp
+@@ -1190,6 +1190,65 @@ TEST(LocateSymbol, All) {
+     }
+   }
+ }
++// Under -ftolerate-unimplemented-cxx26, names in C++26 syntax clang doesn't
++// implement still lead to their declarations.
++TEST(LocateSymbol, UnimplementedCXX26) {
++  const char *Tests[] = {
++      // A reflected member function.
++      R"cpp(
++        struct Lamp { int [[brightness]](); };
++        template <decltype(@@int)> int take();
++        int x = take<@@Lamp::bright^ness>();
++      )cpp",
++      // A reflected type.
++      R"cpp(
++        struct [[Lamp]] {};
++        template <decltype(@@int)> int take();
++        int x = take<@@La^mp>();
++      )cpp",
++      // A reflected class template, without template arguments.
++      R"cpp(
++        template <class> struct [[Box]] {};
++        template <decltype(@@int)> int take();
++        int x = take<@@Bo^x>();
++      )cpp",
++      // A reflected template specialization.
++      R"cpp(
++        template <class> struct [[Box]] {};
++        template <decltype(@@int)> int take();
++        int x = take<@@Bo^x<int>>();
++      )cpp",
++      // An annotation (written [ [...] ], as [[...]] marks the range).
++      R"cpp(
++        consteval int [[tag]](int x) { return x; }
++        struct [ [=ta^g(1)] ] Annotated {};
++      )cpp",
++      // A contract assertion.
++      R"cpp(
++        int f(int [[x]]) { contract_assert(^x > 0); return x; }
++      )cpp",
++      // A member reached through a splice.
++      R"cpp(
++        struct Lamp { int [[level]]; };
++        template <class T> int read(T lamp) { return lamp.[:@@Lamp::lev^el:]; }
++      )cpp",
++  };
++  for (const char *Test : Tests) {
++    Annotations T(Test);
++    // Reflections are written @@ above, as Annotations takes ^ for the point.
++    std::string Code = T.code().str();
++    for (size_t At = Code.find("@@"); At != std::string::npos;
++         At = Code.find("@@", At))
++      Code.replace(At, 2, "^^");
++    TestTU TU = TestTU::withCode(Code);
++    TU.ExtraArgs = {"-std=c++26", "-Xclang", "-ftolerate-unimplemented-cxx26"};
++    auto AST = TU.build();
++    auto Results = locateSymbolAt(AST, T.point());
++    ASSERT_THAT(Results, ::testing::SizeIs(1)) << Test;
++    EXPECT_EQ(Results[0].PreferredDeclaration.range, T.range()) << Test;
++  }
++}
++
+ TEST(LocateSymbol, ValidSymbolID) {
+   auto T = Annotations(R"cpp(
+     #define MACRO(x, y) ((x) + (y))

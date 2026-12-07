@@ -1,0 +1,917 @@
+diff --git a/include/clang/Basic/Attr.td b/include/clang/Basic/Attr.td
+index 2c62f46d4..f0b1b712b 100644
+--- a/include/clang/Basic/Attr.td
++++ b/include/clang/Basic/Attr.td
+@@ -1022,6 +1022,16 @@ def InferredNoReturn : InheritableAttr {
+   let Documentation = [InternalOnly];
+ }
+ 
++// A C++26 annotation (`[[=expr]]`) on a declaration. Clang doesn't implement
++// annotations yet: it only creates this attribute under
++// -ftolerate-unimplemented-cxx26, to keep the expression in the AST for tools
++// such as clangd.
++def CXX26Annotation : InheritableAttr {
++  let Spellings = [Clang<"__cxx26_annotation", 0>];
++  let Args = [ExprArgument<"Value">];
++  let Documentation = [InternalOnly];
++}
++
+ def Annotate : InheritableParamOrStmtAttr {
+   let Spellings = [Clang<"annotate">];
+   let Args = [StringArgument<"Annotation">, VariadicExprArgument<"Args">];
+diff --git a/include/clang/Basic/LangOptions.def b/include/clang/Basic/LangOptions.def
+index 1fb491a54..6a6fec8ae 100644
+--- a/include/clang/Basic/LangOptions.def
++++ b/include/clang/Basic/LangOptions.def
+@@ -533,6 +533,8 @@ LANGOPT(EnableLifetimeSafetyTUAnalysis, 1, 0, Benign, "Lifetime safety at transl
+ 
+ LANGOPT(PreserveVec3Type, 1, 0, NotCompatible, "Preserve 3-component vector type")
+ LANGOPT(Reflection      , 1, 0, NotCompatible, "C++26 Reflection")
++LANGOPT(TolerateUnimplementedCXX26, 1, 0, Benign,
++        "Parse unimplemented C++26 syntax without its meaning")
+ 
+ #undef LANGOPT
+ #undef ENUM_LANGOPT
+diff --git a/include/clang/Options/Options.td b/include/clang/Options/Options.td
+index f893d858d..f233dcd11 100644
+--- a/include/clang/Options/Options.td
++++ b/include/clang/Options/Options.td
+@@ -8785,6 +8785,12 @@ def fallow_pch_with_errors : Flag<["-"], "fallow-pch-with-compiler-errors">,
+   HelpText<"Accept a PCH file that was created with compiler errors">,
+   MarshallingInfoFlag<PreprocessorOpts<"AllowPCHWithCompilerErrors">>,
+   ImpliedByAnyOf<[fallow_pcm_with_errors.KeyPath]>;
++def ftolerate_unimplemented_cxx26 : Flag<["-"], "ftolerate-unimplemented-cxx26">,
++  HelpText<"Parse C++26 annotations, contracts and reflection syntax that clang "
++           "doesn't implement yet, keeping the code around it but ignoring "
++           "what they mean (for tools such as clangd)">,
++  MarshallingInfoFlag<LangOpts<"TolerateUnimplementedCXX26">>,
++  ShouldParseIf<cplusplus.KeyPath>;
+ def fallow_pch_with_different_modules_cache_path :
+   Flag<["-"], "fallow-pch-with-different-modules-cache-path">,
+   HelpText<"Accept a PCH file that was created with a different modules cache path">,
+diff --git a/include/clang/Parse/Parser.h b/include/clang/Parse/Parser.h
+index 892715a6d..6cdeedad2 100644
+--- a/include/clang/Parse/Parser.h
++++ b/include/clang/Parse/Parser.h
+@@ -2995,6 +2995,12 @@ private:
+   void ParseTrailingRequiresClauseWithScope(Declarator &D);
+   void ParseTrailingRequiresClause(Declarator &D);
+ 
++  /// Under -ftolerate-unimplemented-cxx26, skips the C++26
++  /// function-contract-specifier-seq after a function declarator: 'pre' or
++  /// 'post', optional attributes, then a parenthesized predicate. Clang
++  /// doesn't implement contracts, so the specifiers are dropped.
++  void SkipCXX26FunctionContractSpecifiers(const Declarator &D);
++
+   void ParseMicrosoftIfExistsClassDeclaration(DeclSpec::TST TagType,
+                                               ParsedAttributes &AccessAttrs,
+                                               AccessSpecifier &CurAS);
+@@ -5232,6 +5238,14 @@ private:
+   ///          on failure, an ExprError.
+   ExprResult ParseCXXReflectExpression();
+ 
++  /// Parses a reflect-expression under -ftolerate-unimplemented-cxx26
++  /// without -freflection, keeping only references to what its operand names.
++  ExprResult ParseCXXReflectExpressionWithoutMeaning();
++
++  /// Parses a splice-specifier ('[:' constant-expression ':]') under
++  /// -ftolerate-unimplemented-cxx26, keeping only its operand.
++  ExprResult ParseCXX26SpliceWithoutMeaning();
++
+   //
+   //
+   // -------------------------------------------------------------------------
+diff --git a/lib/AST/ExprConstant.cpp b/lib/AST/ExprConstant.cpp
+index 120af89a9..0fe10b3da 100644
+--- a/lib/AST/ExprConstant.cpp
++++ b/lib/AST/ExprConstant.cpp
+@@ -21513,6 +21513,14 @@ static bool Evaluate(APValue &Result, EvalInfo &Info, const Expr *E) {
+ /// an object can indirectly refer to subobjects which were initialized earlier.
+ static bool EvaluateInPlace(APValue &Result, EvalInfo &Info, const LValue &This,
+                             const Expr *E, bool AllowNonLiteralTypes) {
++  // Clang can get here with a value-dependent expression: when an iterating
++  // expansion statement in a template fails (they aren't supported yet), a
++  // later immediate invocation in the same template is evaluated. Code using
++  // reflection runs into this often under -ftolerate-unimplemented-cxx26, so
++  // there it counts as not constant instead.
++  if (E->isValueDependent() &&
++      Info.Ctx.getLangOpts().TolerateUnimplementedCXX26)
++    return false;
+   assert(!E->isValueDependent());
+ 
+   // Normally expressions passed to EvaluateInPlace have a type, but not when
+diff --git a/lib/Frontend/FrontendActions.cpp b/lib/Frontend/FrontendActions.cpp
+index f89ec9b98..829f03dc4 100644
+--- a/lib/Frontend/FrontendActions.cpp
++++ b/lib/Frontend/FrontendActions.cpp
+@@ -318,7 +318,8 @@ GenerateReducedModuleInterfaceAction::CreateASTConsumer(CompilerInstance &CI,
+                                                         StringRef InFile) {
+   return std::make_unique<ReducedBMIGenerator>(
+       CI.getPreprocessor(), CI.getModuleCache(),
+-      CI.getFrontendOpts().OutputFile, CI.getCodeGenOpts());
++      CI.getFrontendOpts().OutputFile, CI.getCodeGenOpts(),
++      +CI.getFrontendOpts().AllowPCMWithCompilerErrors);
+ }
+ 
+ bool GenerateHeaderUnitAction::BeginSourceFileAction(CompilerInstance &CI) {
+diff --git a/lib/Frontend/InitPreprocessor.cpp b/lib/Frontend/InitPreprocessor.cpp
+index 65b065dc8..0663817e7 100644
+--- a/lib/Frontend/InitPreprocessor.cpp
++++ b/lib/Frontend/InitPreprocessor.cpp
+@@ -769,6 +769,14 @@ static void InitializeCPlusPlusFeatureTestMacros(const LangOptions &LangOpts,
+   if (LangOpts.Char8)
+     Builder.defineMacro("__cpp_char8_t", "202207L");
+   Builder.defineMacro("__cpp_impl_destroying_delete", "201806L");
++
++  // Under -ftolerate-unimplemented-cxx26 (and without -freflection), claim
++  // reflection so standard libraries declare std::meta: code written for
++  // compilers with reflection uses std::meta::info in its declarations.
++  // Reflections then parse without their meaning (see Parser).
++  if (LangOpts.TolerateUnimplementedCXX26 && !LangOpts.Reflection &&
++      LangOpts.CPlusPlus26)
++    Builder.defineMacro("__cpp_impl_reflection", "202603L");
+ }
+ 
+ /// InitializeOpenCLFeatureTestMacros - Define OpenCL macros based on target
+diff --git a/lib/Lex/Lexer.cpp b/lib/Lex/Lexer.cpp
+index d5085ca6d..7b4aaa92b 100644
+--- a/lib/Lex/Lexer.cpp
++++ b/lib/Lex/Lexer.cpp
+@@ -4444,7 +4444,8 @@ LexStart:
+     if (Char == '=') {
+       CurPtr = ConsumeChar(CurPtr, SizeTmp, Result);
+       Kind = tok::caretequal;
+-    } else if (LangOpts.Reflection && Char == '^') {
++    } else if ((LangOpts.Reflection || LangOpts.TolerateUnimplementedCXX26) &&
++               Char == '^') {
+       CurPtr = ConsumeChar(CurPtr, SizeTmp, Result);
+       Kind = tok::caretcaret;
+     } else {
+diff --git a/lib/Parse/ParseDecl.cpp b/lib/Parse/ParseDecl.cpp
+index 6262e8b20..0b171e0a0 100644
+--- a/lib/Parse/ParseDecl.cpp
++++ b/lib/Parse/ParseDecl.cpp
+@@ -2194,6 +2194,7 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
+       ++CurTemplateDepthTracker;
+     ParseTrailingRequiresClauseWithScope(D);
+   }
++  SkipCXX26FunctionContractSpecifiers(D);
+ 
+   // Save late-parsed attributes for now; they need to be parsed in the
+   // appropriate function scope after the function Decl has been constructed.
+@@ -2443,6 +2444,7 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
+       //        declarator requires-clause
+       if (Tok.is(tok::kw_requires))
+         ParseTrailingRequiresClauseWithScope(D);
++      SkipCXX26FunctionContractSpecifiers(D);
+       Decl *ThisDecl = ParseDeclarationAfterDeclarator(D, TemplateInfo);
+       D.complete(ThisDecl);
+       if (ThisDecl)
+diff --git a/lib/Parse/ParseDeclCXX.cpp b/lib/Parse/ParseDeclCXX.cpp
+index d7a9c72eb..935f77b32 100644
+--- a/lib/Parse/ParseDeclCXX.cpp
++++ b/lib/Parse/ParseDeclCXX.cpp
+@@ -2550,6 +2550,8 @@ bool Parser::ParseCXXMemberDeclaratorBeforeInitializer(
+                                                               VS);
+   }
+ 
++  SkipCXX26FunctionContractSpecifiers(DeclaratorInfo);
++
+   // If a simple-asm-expr is present, parse it.
+   if (Tok.is(tok::kw_asm)) {
+     SourceLocation Loc;
+@@ -4194,6 +4196,27 @@ void Parser::ParseTrailingRequiresClause(Declarator &D) {
+   }
+ }
+ 
++void Parser::SkipCXX26FunctionContractSpecifiers(const Declarator &D) {
++  if (!getLangOpts().TolerateUnimplementedCXX26 || !D.isFunctionDeclarator())
++    return;
++
++  //   function-contract-specifier:
++  //     'pre' attribute-specifier-seq[opt] '(' conditional-expression ')'
++  //     'post' attribute-specifier-seq[opt]
++  //         '(' result-name-introducer[opt] conditional-expression ')'
++  while (Tok.is(tok::identifier) &&
++         (Tok.getIdentifierInfo()->isStr("pre") ||
++          Tok.getIdentifierInfo()->isStr("post")) &&
++         NextToken().isOneOf(tok::l_paren, tok::l_square, tok::kw_alignas)) {
++    ConsumeToken();
++    SkipCXX11Attributes();
++    if (Tok.isNot(tok::l_paren))
++      return;
++    ConsumeParen();
++    SkipUntil(tok::r_paren, StopAtSemi);
++  }
++}
++
+ Sema::ParsingClassState Parser::PushParsingClass(Decl *ClassDecl,
+                                                  bool NonNestedClass,
+                                                  bool IsInterface) {
+@@ -4651,6 +4674,26 @@ void Parser::ParseCXX11AttributeSpecifierInternal(ParsedAttributes &Attrs,
+     while (TryConsumeToken(tok::comma))
+       ;
+ 
++    // C++26 annotation: '=' constant-expression. Clang doesn't implement
++    // annotations; this keeps the expression (see CXX26AnnotationAttr).
++    if (getLangOpts().TolerateUnimplementedCXX26 && !CommonScopeName &&
++        Tok.is(tok::equal)) {
++      SourceLocation EqualLoc = ConsumeToken();
++      ExprResult Value = ParseConstantExpression();
++      if (Value.isInvalid()) {
++        SkipUntil(tok::r_square, tok::comma, StopAtSemi | StopBeforeMatch);
++      } else {
++        ArgsUnion Arg = Value.get();
++        Attrs.addNew(
++            PP.getIdentifierInfo("__cxx26_annotation"),
++            SourceRange(EqualLoc, Value.get()->getEndLoc()),
++            AttributeScopeInfo(PP.getIdentifierInfo("clang"), EqualLoc), &Arg,
++            1, ParsedAttr::Form::CXX11());
++      }
++      AttrParsed = true;
++      continue;
++    }
++
+     SourceLocation ScopeLoc, AttrLoc;
+     IdentifierInfo *ScopeName = nullptr, *AttrName = nullptr;
+ 
+diff --git a/lib/Parse/ParseExpr.cpp b/lib/Parse/ParseExpr.cpp
+index 74209f579..fbc7bb225 100644
+--- a/lib/Parse/ParseExpr.cpp
++++ b/lib/Parse/ParseExpr.cpp
+@@ -338,7 +338,8 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
+     // enabled, we split caretcaret into two carets: the first being the binary
+     // operator and the second being the introducer for the block.
+     if (OpToken.is(tok::caretcaret)) {
+-      assert(getLangOpts().Reflection);
++      assert(getLangOpts().Reflection ||
++             getLangOpts().TolerateUnimplementedCXX26);
+       if (getLangOpts().Blocks) {
+         OpToken.setKind(tok::caret);
+         Token Caret;
+@@ -1227,7 +1228,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
+     Res = ParseUnaryExprOrTypeTraitExpression();
+     break;
+   case tok::caretcaret: {
+-    if (!getLangOpts().Reflection) {
++    if (!getLangOpts().Reflection &&
++        !getLangOpts().TolerateUnimplementedCXX26) {
+       NotCastExpr = true;
+       return ExprError();
+     }
+@@ -1235,7 +1237,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
+     if (NotPrimaryExpression)
+       *NotPrimaryExpression = true;
+     AllowSuffix = false;
+-    Res = ParseCXXReflectExpression();
++    Res = getLangOpts().Reflection ? ParseCXXReflectExpression()
++                                   : ParseCXXReflectExpressionWithoutMeaning();
+     break;
+   }
+   case tok::ampamp: {      // unary-expression: '&&' identifier
+@@ -1574,6 +1577,12 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
+     }
+     goto ExpectedExpression;
+   case tok::l_square:
++    // C++26 splice-expression: '[:' constant-expression ':]'
++    if (getLangOpts().TolerateUnimplementedCXX26 &&
++        NextToken().is(tok::colon)) {
++      Res = ParseCXX26SpliceWithoutMeaning();
++      break;
++    }
+     if (getLangOpts().CPlusPlus) {
+       if (getLangOpts().ObjC) {
+         // C++11 lambda expressions and Objective-C message sends both start with a
+@@ -1941,6 +1950,21 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
+       tok::TokenKind OpKind = Tok.getKind();
+       SourceLocation OpLoc = ConsumeToken();  // Eat the "." or "->" token.
+ 
++      // C++26 member access through a splice:
++      //   postfix-expression '.' splice-expression
++      if (getLangOpts().TolerateUnimplementedCXX26 && Tok.is(tok::l_square) &&
++          NextToken().is(tok::colon)) {
++        ExprResult Member = ParseCXX26SpliceWithoutMeaning();
++        if (LHS.isInvalid() || Member.isInvalid()) {
++          LHS = ExprError();
++          break;
++        }
++        LHS = Actions.CreateRecoveryExpr(
++            LHS.get()->getBeginLoc(), PrevTokLocation,
++            {LHS.get(), Member.get()}, Actions.getASTContext().DependentTy);
++        break;
++      }
++
+       CXXScopeSpec SS;
+       ParsedType ObjectType;
+       bool MayBePseudoDestructor = false;
+diff --git a/lib/Parse/ParseReflect.cpp b/lib/Parse/ParseReflect.cpp
+index b3914a370..f0f572d45 100644
+--- a/lib/Parse/ParseReflect.cpp
++++ b/lib/Parse/ParseReflect.cpp
+@@ -10,10 +10,13 @@
+ //
+ //===----------------------------------------------------------------------===//
+ 
++#include "clang/AST/ASTContext.h"
++#include "clang/AST/ExprCXX.h"
+ #include "clang/AST/LocInfoType.h"
+ #include "clang/Basic/DiagnosticParse.h"
+ #include "clang/Parse/Parser.h"
+ #include "clang/Sema/EnterExpressionEvaluationContext.h"
++#include "clang/Sema/Lookup.h"
+ using namespace clang;
+ 
+ ExprResult Parser::ParseCXXReflectExpression() {
+@@ -50,3 +53,145 @@ ExprResult Parser::ParseCXXReflectExpression() {
+   Diag(OperandLoc, diag::err_cannot_reflect_operand);
+   return ExprError();
+ }
++
++// Under -ftolerate-unimplemented-cxx26, without -freflection: parses a
++// reflect-expression whose meaning clang can't represent yet.
++//
++// The result stands in for a reflection with a null pointer constant, so
++// decltype(^^int) (what standard libraries define std::meta::info as) is
++// std::nullptr_t: a type templates can take as an argument, which keeps
++// declarations using std::meta::info valid. Every reflection compares equal.
++// The result also keeps, in an unevaluated operand, an expression that refers
++// to what the operand names, so tools can still find and describe it.
++ExprResult Parser::ParseCXXReflectExpressionWithoutMeaning() {
++  assert(Tok.is(tok::caretcaret));
++  SourceLocation CaretCaretLoc = ConsumeToken();
++  EnterExpressionEvaluationContext Unevaluated(
++      Actions, Sema::ExpressionEvaluationContext::Unevaluated);
++  ASTContext &Context = Actions.getASTContext();
++
++  // Whether the operand is a possibly qualified name, not followed by
++  // template arguments. Other operands are parsed as a type-id.
++  unsigned Ahead = 0;
++  if (Tok.is(tok::coloncolon))
++    ++Ahead;
++  bool IsName = GetLookAheadToken(Ahead).is(tok::identifier);
++  while (IsName && GetLookAheadToken(Ahead + 1).is(tok::coloncolon)) {
++    IsName = GetLookAheadToken(Ahead + 2).is(tok::identifier);
++    Ahead += 2;
++  }
++  IsName = IsName && GetLookAheadToken(Ahead + 1).isNot(tok::less);
++
++  // An expression referring to what the operand names, if anything.
++  Expr *Reference = nullptr;
++  // A type is referred to by a typeid expression of type void: it keeps the
++  // type's location, nothing computes anything from it, and tools such as
++  // clangd don't describe an expression of type void by its value.
++  auto ReferToType = [&](TypeSourceInfo *TSI, SourceRange Range) -> Expr * {
++    return new (Context) CXXTypeidExpr(Context.VoidTy, TSI, Range);
++  };
++  auto ReferToTypeAt = [&](QualType T, SourceLocation Loc) {
++    return ReferToType(Context.getTrivialTypeSourceInfo(T, Loc), Loc);
++  };
++
++  if (Tok.is(tok::coloncolon) && !IsName) {
++    // '^^' '::': the global namespace, which no expression refers to.
++    ConsumeToken();
++  } else if (IsName) {
++    CXXScopeSpec SS;
++    ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
++                                   /*ObjectHasErrors=*/false,
++                                   /*EnteringContext=*/false);
++    if (Tok.isNot(tok::identifier))
++      return ExprError();
++    DeclarationNameInfo NameInfo(Tok.getIdentifierInfo(), Tok.getLocation());
++    ConsumeToken();
++
++    bool CanLookUp = !SS.isInvalid() &&
++                     (!SS.isSet() || Actions.computeDeclContext(SS) != nullptr);
++    LookupResult R(Actions, NameInfo, Sema::LookupOrdinaryName);
++    R.suppressDiagnostics();
++    if (CanLookUp)
++      Actions.LookupParsedName(R, getCurScope(), &SS, QualType());
++
++    if (R.isSingleResult()) {
++      NamedDecl *D = R.getFoundDecl()->getUnderlyingDecl();
++      SourceLocation Loc = NameInfo.getLoc();
++      if (auto *Type = dyn_cast<TypeDecl>(D)) {
++        Reference = ReferToTypeAt(Context.getTypeDeclType(Type), Loc);
++      } else if (isa<ClassTemplateDecl, TypeAliasTemplateDecl,
++                     TemplateTemplateParmDecl>(D)) {
++        Reference = ReferToTypeAt(Context.getDeducedTemplateSpecializationType(
++                                      DeducedKind::Undeduced, QualType(),
++                                      ElaboratedTypeKeyword::None,
++                                      TemplateName(cast<TemplateDecl>(D))),
++                                  Loc);
++      } else if (auto *Value = dyn_cast<ValueDecl>(D)) {
++        Reference = DeclRefExpr::Create(
++            Context, SS.getWithLocInContext(Context), SourceLocation(), Value,
++            /*RefersToEnclosingVariableOrCapture=*/false, NameInfo,
++            Value->getType(), VK_LValue);
++      }
++    } else if (R.getResultKind() == LookupResultKind::FoundOverloaded) {
++      Reference = UnresolvedLookupExpr::Create(
++          Context, R.getNamingClass(), SS.getWithLocInContext(Context),
++          NameInfo, /*RequiresADL=*/false, R.begin(), R.end(),
++          /*KnownDependent=*/false, /*KnownInstantiationDependent=*/false);
++    }
++  } else {
++    SourceLocation OperandLoc = Tok.getLocation();
++    TypeResult Operand = ParseTypeName();
++    if (Operand.isInvalid())
++      return ExprError();
++    TypeSourceInfo *TSI = nullptr;
++    QualType T = Actions.GetTypeFromParser(Operand.get(), &TSI);
++    if (!TSI)
++      TSI = Context.getTrivialTypeSourceInfo(T, OperandLoc);
++    Reference = ReferToType(TSI, SourceRange(OperandLoc, PrevTokLocation));
++  }
++
++  // (noexcept((void)Reference), nullptr). A dependent reference (to a template
++  // parameter, say) would make the result value-dependent, which a null
++  // reflection isn't, so it isn't kept.
++  if (!Reference || Reference->isInstantiationDependent())
++    return new (Context)
++        CXXNullPtrLiteralExpr(Context.NullPtrTy, CaretCaretLoc);
++  // The null literal goes at the end, so the result spans the operand.
++  Expr *Null =
++      new (Context) CXXNullPtrLiteralExpr(Context.NullPtrTy, PrevTokLocation);
++  // The cast to void keeps tools from describing the reference by the
++  // wrapper's value (clangd's hover stops at an expression of type void).
++  Expr *Discarded = ImplicitCastExpr::Create(
++      Context, Context.VoidTy, CK_ToVoid, Reference,
++      /*BasePath=*/nullptr, VK_PRValue, FPOptionsOverride());
++  Expr *Kept = new (Context) CXXNoexceptExpr(
++      Context.BoolTy, Discarded, CT_Cannot, CaretCaretLoc, PrevTokLocation);
++  return BinaryOperator::Create(Context, Kept, Null, BO_Comma,
++                                Context.NullPtrTy, VK_PRValue, OK_Ordinary,
++                                CaretCaretLoc, FPOptionsOverride());
++}
++
++// Under -ftolerate-unimplemented-cxx26: parses a splice-specifier,
++//   '[:' constant-expression ':]'
++// whose meaning clang can't represent yet. The result is a RecoveryExpr of
++// dependent type, which keeps the operand for tools.
++ExprResult Parser::ParseCXX26SpliceWithoutMeaning() {
++  assert(Tok.is(tok::l_square) && NextToken().is(tok::colon));
++  SourceLocation StartLoc = ConsumeBracket();
++  ConsumeToken();
++
++  ExprResult Operand;
++  {
++    EnterExpressionEvaluationContext Unevaluated(
++        Actions, Sema::ExpressionEvaluationContext::Unevaluated);
++    Operand = ParseAssignmentExpression();
++  }
++  if (Operand.isInvalid() || ExpectAndConsume(tok::colon) ||
++      Tok.isNot(tok::r_square)) {
++    SkipUntil(tok::r_square, StopAtSemi);
++    return ExprError();
++  }
++  ConsumeBracket();
++  return Actions.CreateRecoveryExpr(StartLoc, PrevTokLocation, {Operand.get()},
++                                    Actions.getASTContext().DependentTy);
++}
+diff --git a/lib/Parse/ParseStmt.cpp b/lib/Parse/ParseStmt.cpp
+index 44b51a985..e7dc6f12f 100644
+--- a/lib/Parse/ParseStmt.cpp
++++ b/lib/Parse/ParseStmt.cpp
+@@ -161,6 +161,31 @@ Retry:
+   case tok::identifier:
+   ParseIdentifier: {
+     Token Next = NextToken();
++
++    // C++26 assertion-statement:
++    //   'contract_assert' '(' conditional-expression ')' ';'
++    // Clang doesn't implement contracts. This parses the predicate as an
++    // expression statement, so it is still checked and visible to tools.
++    if (getLangOpts().TolerateUnimplementedCXX26 &&
++        Tok.getIdentifierInfo()->isStr("contract_assert") &&
++        Next.is(tok::l_paren)) {
++      ConsumeToken();
++      BalancedDelimiterTracker Parens(*this, tok::l_paren);
++      Parens.consumeOpen();
++      ExprResult Predicate = ParseAssignmentExpression();
++      if (Predicate.isInvalid()) {
++        SkipUntil(tok::r_paren, StopAtSemi | StopBeforeMatch);
++        Res = StmtError();
++      } else {
++        // The predicate's value isn't discarded: it is what the assertion
++        // checks, so don't warn that it is unused.
++        Res = Actions.ActOnExprStmt(Predicate, /*DiscardedValue=*/false);
++      }
++      Parens.consumeClose();
++      ExpectAndConsume(tok::semi);
++      return Res;
++    }
++
+     if (Next.is(tok::colon)) { // C99 6.8.1: labeled-statement
+       // Both C++11 and GNU attributes preceding the label appertain to the
+       // label, so put them in a single list to pass on to
+diff --git a/lib/Parse/Parser.cpp b/lib/Parse/Parser.cpp
+index 5e1fd4df1..d2fb1c303 100644
+--- a/lib/Parse/Parser.cpp
++++ b/lib/Parse/Parser.cpp
+@@ -1867,6 +1867,37 @@ bool Parser::TryAnnotateTypeOrScopeToken(
+          "Cannot be a type or scope token!");
+ 
+   if (Tok.is(tok::kw_typename)) {
++    // C++26 splice-type-specifier: 'typename' splice-specifier. Under
++    // -ftolerate-unimplemented-cxx26, it becomes a decltype of the splice's
++    // RecoveryExpr, a type with errors that keeps the operand for tools.
++    if (getLangOpts().TolerateUnimplementedCXX26 &&
++        NextToken().is(tok::l_square) && GetLookAheadToken(2).is(tok::colon)) {
++      SourceLocation StartLoc = ConsumeToken();
++      ExprResult Splice = ParseCXX26SpliceWithoutMeaning();
++      if (Splice.isInvalid())
++        return true;
++      // A type with errors would make clang drop declarations using it, such
++      // as alias templates. Inside a template, use a dependent type without
++      // errors instead (once the template's arguments are known, it becomes
++      // __cxx26_splice_type); the operand is then not kept.
++      if (TemplateParameterDepth > 0 ||
++          Actions.CurContext->isDependentContext())
++        Splice = new (Actions.getASTContext())
++            OpaqueValueExpr(Splice.get()->getBeginLoc(),
++                            Actions.getASTContext().DependentTy, VK_PRValue);
++      SourceLocation EndLoc = PrevTokLocation;
++      if (PP.isBacktrackEnabled())
++        PP.RevertCachedTokens(1);
++      else
++        PP.EnterToken(Tok, /*IsReinject=*/true);
++      Tok.setKind(tok::annot_decltype);
++      setExprAnnotation(Tok, Splice);
++      Tok.setAnnotationEndLoc(EndLoc);
++      Tok.setLocation(StartLoc);
++      PP.AnnotateCachedTokens(Tok);
++      return false;
++    }
++
+     // MSVC lets you do stuff like:
+     //   typename typedef T_::D D;
+     //
+diff --git a/lib/Sema/SemaConcept.cpp b/lib/Sema/SemaConcept.cpp
+index da0b97005..150e220b5 100644
+--- a/lib/Sema/SemaConcept.cpp
++++ b/lib/Sema/SemaConcept.cpp
+@@ -15,6 +15,7 @@
+ #include "clang/AST/ASTConcept.h"
+ #include "clang/AST/ASTLambda.h"
+ #include "clang/AST/DeclCXX.h"
++#include "clang/AST/DynamicRecursiveASTVisitor.h"
+ #include "clang/AST/ExprConcepts.h"
+ #include "clang/AST/RecursiveASTVisitor.h"
+ #include "clang/Basic/OperatorPrecedence.h"
+@@ -179,9 +180,41 @@ struct SatisfactionStackRAII {
+ };
+ } // namespace
+ 
++// Whether E mentions __cxx26_splice_type: the type a C++26
++// splice-type-specifier gets under -ftolerate-unimplemented-cxx26, as clang
++// can't tell the spliced type (see SemaTemplateInstantiate.cpp).
++static bool mentionsCXX26SpliceType(const Expr *E) {
++  class Finder final : public ConstDynamicRecursiveASTVisitor {
++  public:
++    bool Found = false;
++
++    bool VisitType(const Type *T) override {
++      check(T);
++      return !Found;
++    }
++    bool VisitTypeLoc(TypeLoc TL) override {
++      check(TL.getTypePtr());
++      return !Found;
++    }
++
++  private:
++    void check(const Type *T) {
++      if (const auto *Record = T->getAsRecordDecl())
++        Found |= Record->isImplicit() && Record->getIdentifier() &&
++                 Record->getName() == "__cxx26_splice_type";
++    }
++  };
++  Finder F;
++  F.ShouldVisitImplicitCode = true;
++  F.ShouldVisitTemplateInstantiations = true;
++  F.TraverseStmt(E);
++  return F.Found;
++}
++
+ static bool DiagRecursiveConstraintEval(
+     Sema &S, llvm::FoldingSetNodeID &ID, const NamedDecl *Templ, const Expr *E,
+-    const MultiLevelTemplateArgumentList *MLTAL = nullptr) {
++    const MultiLevelTemplateArgumentList *MLTAL = nullptr,
++    bool Diagnose = true) {
+   E->Profile(ID, S.Context, /*Canonical=*/true);
+   if (MLTAL) {
+     for (const auto &List : *MLTAL)
+@@ -190,8 +223,9 @@ static bool DiagRecursiveConstraintEval(
+             .Profile(ID, S.Context);
+   }
+   if (S.SatisfactionStackContains(Templ, ID)) {
+-    S.Diag(E->getExprLoc(), diag::err_constraint_depends_on_self)
+-        << E << E->getSourceRange();
++    if (Diagnose)
++      S.Diag(E->getExprLoc(), diag::err_constraint_depends_on_self)
++          << E << E->getSourceRange();
+     return true;
+   }
+   return false;
+@@ -583,10 +617,16 @@ StringRef allocateStringFromConceptDiagnostic(const Sema &S,
+ ExprResult ConstraintSatisfactionChecker::EvaluateAtomicConstraint(
+     const Expr *AtomicExpr, const MultiLevelTemplateArgumentList &MLTAL) {
+   llvm::FoldingSetNodeID ID;
++  const bool Tolerate = S.getLangOpts().TolerateUnimplementedCXX26;
+   if (Template &&
+-      DiagRecursiveConstraintEval(S, ID, Template, AtomicExpr, &MLTAL)) {
++      DiagRecursiveConstraintEval(S, ID, Template, AtomicExpr, &MLTAL,
++                                  /*Diagnose=*/!Tolerate)) {
++    // Under -ftolerate-unimplemented-cxx26, recursion usually comes from a
++    // constraint this function assumed to hold (one relying on reflection,
++    // say) that doesn't hold with a compiler implementing it. Treat the
++    // recursive one as unsatisfied, without an error.
+     Satisfaction.IsSatisfied = false;
+-    Satisfaction.ContainsErrors = true;
++    Satisfaction.ContainsErrors = !Tolerate;
+     return ExprEmpty();
+   }
+   SatisfactionStackRAII StackRAII(S, Template, ID);
+@@ -783,6 +823,15 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
+   // diagnostics. SO, add a failure detail that will cause us to make this
+   // overload set not viable.
+   if (SubstitutedAtomicExpr.get()->containsErrors()) {
++    // Under -ftolerate-unimplemented-cxx26, such a constraint usually relies
++    // on a C++26 feature clang doesn't implement, and holds when compiled
++    // with a compiler that does. Assume it holds, so code using the
++    // constrained declaration still resolves for tools such as clangd.
++    if (S.getLangOpts().TolerateUnimplementedCXX26) {
++      Satisfaction.IsSatisfied = true;
++      Satisfaction.ContainsErrors = false;
++      return ExprEmpty();
++    }
+     Satisfaction.IsSatisfied = false;
+     Satisfaction.ContainsErrors = true;
+ 
+@@ -806,6 +855,13 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
+   if (!SubstitutedAtomicExpr.get()->EvaluateAsConstantExpr(EvalResult,
+                                                            S.Context) ||
+       !EvaluationDiags.empty()) {
++    // Under -ftolerate-unimplemented-cxx26, the constraint is usually not a
++    // constant expression because it relies on a C++26 feature clang doesn't
++    // implement; assume it holds, as above.
++    if (S.getLangOpts().TolerateUnimplementedCXX26) {
++      Satisfaction.IsSatisfied = true;
++      return ExprEmpty();
++    }
+     // C++2a [temp.constr.atomic]p1
+     //   ...E shall be a constant expression of type bool.
+     S.Diag(SubstitutedAtomicExpr.get()->getBeginLoc(),
+@@ -819,6 +875,12 @@ ExprResult ConstraintSatisfactionChecker::EvaluateSlow(
+   assert(EvalResult.Val.isInt() &&
+          "evaluating bool expression didn't produce int");
+   Satisfaction.IsSatisfied = EvalResult.Val.getInt().getBoolValue();
++  // Under -ftolerate-unimplemented-cxx26, a constraint mentioning
++  // __cxx26_splice_type is about a type clang can't tell, so its result is
++  // unknown too: assume it holds, as above.
++  if (!Satisfaction.IsSatisfied && S.getLangOpts().TolerateUnimplementedCXX26 &&
++      mentionsCXX26SpliceType(SubstitutedAtomicExpr.get()))
++    Satisfaction.IsSatisfied = true;
+   if (!Satisfaction.IsSatisfied)
+     Satisfaction.Details.emplace_back(SubstitutedAtomicExpr.get());
+ 
+diff --git a/lib/Sema/SemaDeclAttr.cpp b/lib/Sema/SemaDeclAttr.cpp
+index 1b272b541..f0d83aebe 100644
+--- a/lib/Sema/SemaDeclAttr.cpp
++++ b/lib/Sema/SemaDeclAttr.cpp
+@@ -7774,6 +7774,12 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
+   case ParsedAttr::AT_Annotate:
+     handleAnnotateAttr(S, D, AL);
+     break;
++  case ParsedAttr::AT_CXX26Annotation:
++    // Only kept so tools can see the expression; see the attribute's
++    // definition.
++    D->addAttr(::new (S.Context)
++                   CXX26AnnotationAttr(S.Context, AL, AL.getArgAsExpr(0)));
++    break;
+   case ParsedAttr::AT_Availability:
+     handleAvailabilityAttr(S, D, AL);
+     break;
+diff --git a/lib/Sema/SemaTemplateInstantiate.cpp b/lib/Sema/SemaTemplateInstantiate.cpp
+index bad0cdd1b..fcc4c4f6d 100644
+--- a/lib/Sema/SemaTemplateInstantiate.cpp
++++ b/lib/Sema/SemaTemplateInstantiate.cpp
+@@ -1594,6 +1594,7 @@ namespace {
+     const OpenACCRoutineDeclAttr *
+     TransformOpenACCRoutineDeclAttr(const OpenACCRoutineDeclAttr *A);
+     ExprResult TransformPredefinedExpr(PredefinedExpr *E);
++    ExprResult TransformOpaqueValueExpr(OpaqueValueExpr *E);
+     ExprResult TransformDeclRefExpr(DeclRefExpr *E);
+     ExprResult TransformCXXDefaultArgExpr(CXXDefaultArgExpr *E);
+ 
+@@ -2206,6 +2207,36 @@ TemplateInstantiator::TransformPredefinedExpr(PredefinedExpr *E) {
+   return getSema().BuildPredefinedExpr(E->getLocation(), E->getIdentKind());
+ }
+ 
++// The type a C++26 splice-type-specifier gets under
++// -ftolerate-unimplemented-cxx26 once its template's arguments are known.
++// Clang can't tell the spliced type, so it is an empty struct whose name says
++// so: __cxx26_splice_type, one per translation unit.
++static QualType getCXX26SpliceType(ASTContext &Context) {
++  TranslationUnitDecl *TU = Context.getTranslationUnitDecl();
++  IdentifierInfo &Name = Context.Idents.get("__cxx26_splice_type");
++  for (NamedDecl *Found : TU->lookup(&Name))
++    if (auto *Record = dyn_cast<RecordDecl>(Found))
++      return Context.getCanonicalTagType(Record);
++  RecordDecl *Record = Context.buildImplicitRecord(Name.getName());
++  Record->startDefinition();
++  Record->completeDefinition();
++  TU->addDecl(Record);
++  return Context.getCanonicalTagType(Record);
++}
++
++ExprResult TemplateInstantiator::TransformOpaqueValueExpr(OpaqueValueExpr *E) {
++  // Under -ftolerate-unimplemented-cxx26, the parser stands in for a C++26
++  // splice-type-specifier in a template with a dependent OpaqueValueExpr
++  // without a source, as the operand of a decltype. Once the template
++  // arguments are known, the decltype becomes __cxx26_splice_type.
++  if (getSema().getLangOpts().TolerateUnimplementedCXX26 &&
++      !E->getSourceExpr() && E->getType()->isDependentType() &&
++      !TemplateArgs.isAnyArgInstantiationDependent())
++    return new (getSema().Context) OpaqueValueExpr(
++        E->getBeginLoc(), getCXX26SpliceType(getSema().Context), VK_PRValue);
++  return TreeTransform::TransformOpaqueValueExpr(E);
++}
++
+ ExprResult
+ TemplateInstantiator::TransformTemplateParmRefExpr(DeclRefExpr *E,
+                                                NonTypeTemplateParmDecl *NTTP) {
+diff --git a/lib/Serialization/ASTReaderDecl.cpp b/lib/Serialization/ASTReaderDecl.cpp
+index 4d5c8648f..83bd11e0e 100644
+--- a/lib/Serialization/ASTReaderDecl.cpp
++++ b/lib/Serialization/ASTReaderDecl.cpp
+@@ -2792,7 +2792,7 @@ void ASTDeclReader::VisitStaticAssertDecl(StaticAssertDecl *D) {
+   VisitDecl(D);
+   D->AssertExprAndFailed.setPointer(Record.readExpr());
+   D->AssertExprAndFailed.setInt(Record.readInt());
+-  D->Message = cast_or_null<StringLiteral>(Record.readExpr());
++  D->Message = Record.readExpr();
+   D->RParenLoc = readSourceLocation();
+ }
+ 
+diff --git a/test/Modules/reduced-bmi-with-errors.cppm b/test/Modules/reduced-bmi-with-errors.cppm
+new file mode 100644
+index 000000000..b786dbf2f
+--- /dev/null
++++ b/test/Modules/reduced-bmi-with-errors.cppm
+@@ -0,0 +1,20 @@
++// With -fallow-pcm-with-compiler-errors, a reduced BMI is written despite
++// errors, and files importing it see the declarations clang recovered.
++
++// RUN: rm -rf %t
++// RUN: split-file %s %t
++// RUN: %clang_cc1 -std=c++20 %t/a.cppm -emit-reduced-module-interface \
++// RUN:   -fallow-pcm-with-compiler-errors -o %t/a.pcm -verify
++// RUN: %clang_cc1 -std=c++20 %t/use.cpp -fmodule-file=a=%t/a.pcm \
++// RUN:   -fallow-pcm-with-compiler-errors -fsyntax-only -verify
++
++//--- a.cppm
++export module a;
++int broken = undeclared; // expected-error {{use of undeclared identifier 'undeclared'}}
++export struct Kept { int value; };
++export auto add_one(int x) -> int { return x + 1; }
++
++//--- use.cpp
++// expected-no-diagnostics
++import a;
++Kept kept{add_one(1)};
+diff --git a/test/Modules/static-assert-message-expr.cppm b/test/Modules/static-assert-message-expr.cppm
+new file mode 100644
+index 000000000..d824fd8a5
+--- /dev/null
++++ b/test/Modules/static-assert-message-expr.cppm
+@@ -0,0 +1,24 @@
++// A static_assert whose message is an expression rather than a string literal
++// (C++26 user-generated messages) survives a round trip through a BMI.
++
++// RUN: rm -rf %t
++// RUN: split-file %s %t
++// RUN: %clang_cc1 -std=c++26 %t/a.cppm -emit-module-interface -o %t/a.pcm
++// RUN: %clang_cc1 -std=c++26 %t/use.cpp -fmodule-file=a=%t/a.pcm -fsyntax-only -verify
++
++//--- a.cppm
++export module a;
++
++struct Message {
++  constexpr const char *data() const { return "message"; }
++  constexpr unsigned long size() const { return 7; }
++};
++
++export template <class T> struct Checked {
++  static_assert(sizeof(T) > 0, Message{});
++};
++
++//--- use.cpp
++// expected-no-diagnostics
++import a;
++Checked<int> checked;
+diff --git a/test/Parser/cxx26-tolerate-unimplemented.cpp b/test/Parser/cxx26-tolerate-unimplemented.cpp
+new file mode 100644
+index 000000000..442a49904
+--- /dev/null
++++ b/test/Parser/cxx26-tolerate-unimplemented.cpp
+@@ -0,0 +1,99 @@
++// RUN: %clang_cc1 -std=c++26 -ftolerate-unimplemented-cxx26 -fsyntax-only -verify %s
++// RUN: %clang_cc1 -std=c++26 -ftolerate-unimplemented-cxx26 -ast-dump %s | FileCheck %s
++// RUN: not %clang_cc1 -std=c++26 -fsyntax-only %s 2>/dev/null
++
++// -ftolerate-unimplemented-cxx26 parses C++26 annotations, contracts,
++// reflection and splices without their meaning: the declarations around them
++// stay intact, with no diagnostics, and the names they mention stay in the
++// AST for tools.
++
++// expected-no-diagnostics
++
++static_assert(__cpp_impl_reflection == 202603L);
++
++namespace display {
++struct Text { const char *text; };
++consteval auto text(const char *value) -> Text { return {value}; }
++} // namespace display
++
++// CHECK-LABEL: CXXRecordDecl {{.*}} struct Annotated definition
++// CHECK: CXX26AnnotationAttr
++// CHECK: DeclRefExpr {{.*}} 'text'
++struct [[=display::text("annotated")]] Annotated {
++  // CHECK: FieldDecl {{.*}} member 'int'
++  // CHECK-NEXT: CXX26AnnotationAttr
++  // CHECK: CXX26AnnotationAttr
++  [[=display::text("member"), =display::text("second")]] int member;
++};
++
++struct Lamp {
++  auto brightness() const -> int;
++  int level;
++};
++
++template <class T> struct Box {};
++template <decltype(^^int) R> constexpr int take() { return 0; }
++
++// CHECK-LABEL: FunctionDecl {{.*}} checked 'auto (int) -> int'
++auto checked(int x) -> int pre(x > 0) post(r: r > x);
++// CHECK-LABEL: FunctionDecl {{.*}} prev {{.*}} checked 'auto (int) -> int'
++// CHECK: BinaryOperator {{.*}} '!='
++auto checked(int x) -> int pre(x > 0) { contract_assert(x != 3); return x + 1; }
++
++struct Member {
++  // CHECK-LABEL: CXXMethodDecl {{.*}} f 'auto (int) const -> int'
++  auto f(int x) const -> int pre(x > 0);
++};
++
++// A reflection is a null std::nullptr_t, so declarations taking one work.
++static_assert(__is_same(decltype(^^int), decltype(nullptr)));
++
++int taken = take<^^Lamp::brightness>() + take<^^int>() + take<^^::>();
++
++// Each reflection keeps a reference to what it names.
++// CHECK-LABEL: FunctionDecl {{.*}} reflect 'void (int)'
++void reflect(int value) {
++  // CHECK: DeclRefExpr {{.*}} CXXMethod {{.*}} 'brightness'
++  auto a = ^^Lamp::brightness;
++  // CHECK: DeclRefExpr {{.*}} Field {{.*}} 'level'
++  auto b = ^^Lamp::level;
++  // A type's reference is a typeid of type void.
++  // CHECK: CXXTypeidExpr {{.*}} 'void'
++  auto c = ^^Lamp;
++  // CHECK: CXXTypeidExpr {{.*}} 'void'
++  auto d = ^^Box;
++  // CHECK: CXXTypeidExpr {{.*}} 'void'
++  auto e = ^^Box<int>;
++  // CHECK: DeclRefExpr {{.*}} ParmVar {{.*}} 'value'
++  auto f = ^^value;
++}
++
++// A spliced type in a template is dependent, so declarations using it stay.
++// CHECK-LABEL: TypeAliasTemplateDecl {{.*}} Spliced
++template <class T> using Spliced = typename[:^^T:];
++template <class T> struct Task {};
++// CHECK-LABEL: FunctionTemplateDecl {{.*}} get
++template <class F> auto get() -> Task<Spliced<F>>;
++// Once instantiated, it is a placeholder type, which constraints accept.
++template <class F>
++  requires __is_constructible(Spliced<F>, int, int)
++auto make() -> Spliced<F>;
++// CHECK-LABEL: VarDecl {{.*}} made '{{.*}}__cxx26_splice_type'
++auto made = make<int>();
++
++// CHECK-LABEL: FunctionTemplateDecl {{.*}} splice
++template <class T> int splice(T value) {
++  // CHECK: DeclRefExpr {{.*}} Field {{.*}} 'level'
++  auto x = value.[:^^Lamp::level:];
++  return [:^^value:] + x;
++}
++
++// A constraint clang can't evaluate is assumed to hold.
++consteval bool unknown();
++template <class T>
++  requires (unknown())
++int constrained(T);
++int use_constrained = constrained(1);
++
++// CHECK-LABEL: FunctionDecl {{.*}} after_everything
++int after_everything();
