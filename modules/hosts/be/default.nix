@@ -23,6 +23,7 @@ in
       nixos.pipewire
       # nixos.steam
       nixos.sudo
+      # nixos.sway
       nixos.user-chels
       nixos.virtualisation
       nixos.xdg
@@ -61,6 +62,7 @@ in
       homeManager.openrgb
       homeManager.rmpc
       homeManager.shell
+      # homeManager.sway
       homeManager.tealdeer
       homeManager.vesktop
       homeManager.xdg
