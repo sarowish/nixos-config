@@ -116,6 +116,23 @@
         "type": "github"
       }
     },
+    "beman-execution": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795422166,
+        "narHash": "sha256-uJZVIvKdrICmKk5d1iC3o4eqTPGA1UhwZPB9ksW7UgY=",
+        "owner": "bemanproject",
+        "repo": "execution",
+        "rev": "29d5e13492ac3d7a3a8e39976e227cc264da4bdd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bemanproject",
+        "repo": "execution",
+        "rev": "29d5e13492ac3d7a3a8e39976e227cc264da4bdd",
+        "type": "github"
+      }
+    },
     "claude-code": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -778,6 +795,27 @@
         "type": "github"
       }
     },
+    "mired": {
+      "inputs": {
+        "beman-execution": "beman-execution",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796619123,
+        "narHash": "sha256-QW6BTTMbhk1C7R5+469+VJmObFI30jk/Dd1Go6sP/xU=",
+        "owner": "sarowish",
+        "repo": "mired",
+        "rev": "6552ac69a0c05b6de240bbb7dc22a185687bdb98",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sarowish",
+        "repo": "mired",
+        "type": "github"
+      }
+    },
     "mpd-herald": {
       "inputs": {
         "crane": "crane_2",
@@ -1262,6 +1300,7 @@
         "home-manager": "home-manager",
         "hyprland": "hyprland",
         "import-tree": "import-tree",
+        "mired": "mired",
         "mpd-herald": "mpd-herald",
         "niri": "niri",
         "niri-pkgs": "niri-pkgs",

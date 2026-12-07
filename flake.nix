@@ -64,6 +64,10 @@
     ytsub.url = "github:sarowish/ytsub";
     bawa.url = "github:sarowish/bawa";
     mpd-herald.url = "github:sarowish/mpd-herald";
+    mired = {
+      url = "github:sarowish/mired";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nix-t3code.url = "github:limwa/nix-t3code";
     codex.url = "github:sadjow/codex-cli-nix";
     claude-code.url = "github:sadjow/claude-code-nix";

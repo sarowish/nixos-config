@@ -14,6 +14,7 @@ in
       nixos.greetd
       # nixos.hyprland
       nixos.keyboard
+      nixos.mired
       nixos.nix
       nixos.nvidia
       nixos.openrazer
