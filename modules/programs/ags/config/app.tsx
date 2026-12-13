@@ -9,6 +9,7 @@ import { createNiri } from "./services/niri"
 import { createMpd } from "./services/mpd"
 import { createSystemStats } from "./services/system"
 import { createVolumeOsd } from "./services/volume-osd"
+import { createRazerBattery } from "./services/razer-battery"
 import { createWorldClocks } from "./services/world-clocks"
 import { createWallpaperPicker } from "./wallpaper/WallpaperPicker"
 import { createPower } from "./services/power"
@@ -77,6 +78,7 @@ app.start({
       mpd: createMpd(),
       system: createSystemStats(),
       volumeOsd: createVolumeOsd(),
+      razer: createRazerBattery(),
       weather: createWeather(),
       worldClocks: createWorldClocks(),
     }

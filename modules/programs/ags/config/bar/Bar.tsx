@@ -4,6 +4,7 @@ import type { createNiri } from "../services/niri"
 import type { createMpd } from "../services/mpd"
 import type { createSystemStats } from "../services/system"
 import type { createVolumeOsd } from "../services/volume-osd"
+import type { createRazerBattery } from "../services/razer-battery"
 import type { createWeather } from "../services/weather"
 import type { createWorldClocks } from "../services/world-clocks"
 import Workspaces from "./Workspaces"
@@ -11,6 +12,7 @@ import WindowMap from "./WindowMap"
 import KeyboardLayout from "./KeyboardLayout"
 import Clock from "./Clock"
 import Volume from "./Volume"
+import RazerBattery from "./RazerBattery"
 import Media from "./Media"
 import SystemStats from "./SystemStats"
 import Tray from "./Tray"
@@ -21,6 +23,7 @@ type Services = {
   mpd: ReturnType<typeof createMpd>
   system: ReturnType<typeof createSystemStats>
   volumeOsd: ReturnType<typeof createVolumeOsd>
+  razer: ReturnType<typeof createRazerBattery>
   weather: ReturnType<typeof createWeather>
   worldClocks: ReturnType<typeof createWorldClocks>
 }
@@ -71,6 +74,7 @@ export default function Bar({
           <Tray />
           <Weather weather={services.weather} onOpen={() => openWeather(monitor)} />
           <Volume output={output} volumeOsd={services.volumeOsd} />
+          <RazerBattery razer={services.razer} />
           <KeyboardLayout niri={services.niri} />
           <SystemStats system={services.system} />
           <button
