@@ -13,7 +13,7 @@
     in
     {
       options.colors = {
-        accent = mkColorOption "d3d372";
+        accent = mkColorOption "eb726c";
 
         background = mkColorOption "1e1e2e";
         foreground = mkColorOption "d9e0ee";
