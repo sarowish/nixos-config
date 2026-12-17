@@ -29,6 +29,7 @@ require('nvim-treesitter').install({
     "yaml",
     "hyprlang",
     "nix",
+    "go",
     "javascript",
     "typescript",
     "tsx",
