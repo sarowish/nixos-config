@@ -61,6 +61,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    eria = {
+      url = "github:sarowish/eria";
+      flake = false;
+    };
     ytsub.url = "github:sarowish/ytsub";
     bawa.url = "github:sarowish/bawa";
     mpd-herald.url = "github:sarowish/mpd-herald";

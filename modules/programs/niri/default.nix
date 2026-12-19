@@ -44,7 +44,7 @@
 
             input = {
               keyboard.xkb = with osConfig.services.xserver.xkb; {
-                inherit layout options;
+                inherit layout variant options;
               };
 
               focus-follows-mouse = {

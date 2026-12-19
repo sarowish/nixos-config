@@ -18,7 +18,7 @@
       runtimeConfig = {
         accent = config.colors.accent;
         keyboard = with osConfig.services.xserver.xkb; {
-          inherit layout options;
+          inherit layout variant options;
         };
       };
     in

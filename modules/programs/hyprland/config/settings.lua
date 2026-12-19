@@ -27,6 +27,7 @@ end
 hl.config({
     input = {
         kb_layout = nix.keyboard.layout,
+        kb_variant = nix.keyboard.variant,
         kb_options = nix.keyboard.options,
         follow_mouse = 1,
         sensitivity = 0,

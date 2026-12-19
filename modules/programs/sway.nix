@@ -35,6 +35,7 @@
 
           input."type:keyboard" = with osConfig.services.xserver.xkb; {
             xkb_layout = ''"${layout}"'';
+            xkb_variant = ''"${variant}"'';
             xkb_options = ''"${options}"'';
           };
 

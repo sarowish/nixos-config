@@ -1,3 +1,4 @@
+{ inputs, ... }:
 {
   flake.modules.nixos.keyboard =
     { pkgs, ... }:
@@ -5,52 +6,30 @@
     {
       services.xserver.xkb = {
         layout = "eria,us,tr";
+        variant = "vim,,";
         options = "grp:alt_space_toggle,caps:ctrl_shifted_capslock";
         extraLayouts.eria = {
-          description = "Eria us keyboard layout";
+          description = "Eria";
           languages = [ "eng" ];
-          symbolsFile = pkgs.writeText "eria" ''
-            default partial
-            xkb_symbols "basic" {
-                include "us(basic)"
+          # The upstream file defines eria(basic). The vim variant adds h, j, k
+          # and l on AltGr+c, s, n and t, the home-row keys under the right hand.
+          symbolsFile = pkgs.concatText "eria" [
+            "${inputs.eria}/xkb/symbols/eria"
+            (pkgs.writeText "eria-vim" ''
 
-                name[Group1] = "Eria";
+              partial alphanumeric_keys
+              xkb_symbols "vim" {
+                  include "eria(basic)"
 
-                key <AD01> {[ j, J ]};
-                key <AD02> {[ l, L ]};
-                key <AD03> {[ u, U ]};
-                key <AD04> {[ o, O ]};
-                key <AD05> {[ x, X ]};
-                key <AD06> {[ apostrophe, quotedbl ]};
-                key <AD07> {[ f, F ]};
-                key <AD08> {[ d, D ]};
-                key <AD09> {[ h, H ]};
-                key <AD10> {[ w, W ]};
-                key <AC01> {[ e, E ]};
-                key <AC02> {[ r, R ]};
-                key <AC03> {[ i, I ]};
-                key <AC04> {[ a, A ]};
-                key <AC05> {[ q, Q ]};
-                key <AC06> {[ y, Y ]};
-                key <AC07> {[ c, C, h, H ]};
-                key <AC08> {[ s, S, j, J ]};
-                key <AC09> {[ n, N, k, K ]};
-                key <AC10> {[ t, T, l, L ]};
-                key <AC11> {[ v, V ]};
-                key <AB01> {[ z, Z ]};
-                key <AB02> {[ comma, less ]};
-                key <AB03> {[ period, greater ]};
-                key <AB04> {[ semicolon, colon ]};
-                key <AB05> {[ slash, question ]};
-                key <AB06> {[ g, G ]};
-                key <AB07> {[ p, P ]};
-                key <AB08> {[ m, M]};
-                key <AB09> {[ b, B ]};
-                key <AB10> {[ k, K ]};
+                  key <AC07> { [ c, C, h, H ] };
+                  key <AC08> { [ s, S, j, J ] };
+                  key <AC09> { [ n, N, k, K ] };
+                  key <AC10> { [ t, T, l, L ] };
 
-                include "level3(ralt_switch)"
-            };
-          '';
+                  include "level3(ralt_switch)"
+              };
+            '')
+          ];
         };
       };
 

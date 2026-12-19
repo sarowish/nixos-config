@@ -236,6 +236,22 @@
         "type": "github"
       }
     },
+    "eria": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797685095,
+        "narHash": "sha256-39ymy2bgmt63a1PZ5vBQNJEfkkw/EleU3SqQ1MlSeWE=",
+        "owner": "sarowish",
+        "repo": "eria",
+        "rev": "444d605ff4d135212fe6b75ad036699bca18d706",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sarowish",
+        "repo": "eria",
+        "type": "github"
+      }
+    },
     "firefox-addons": {
       "inputs": {
         "nixpkgs": [
@@ -1344,6 +1360,7 @@
         "claude-code": "claude-code",
         "codex": "codex",
         "disko": "disko",
+        "eria": "eria",
         "firefox-addons": "firefox-addons",
         "flake-parts": "flake-parts",
         "helium": "helium",
