@@ -21,7 +21,7 @@ in
       nixos.openrgb
       nixos.packages
       nixos.pipewire
-      # nixos.steam
+      nixos.steam
       nixos.sudo
       # nixos.sway
       nixos.user-chels
