@@ -184,8 +184,7 @@ window.SidePanel {
   }
   .weather-section {
     padding: 14px 16px;
-    border: 1px solid #{"alpha(@foreground, 0.08)"};
-    border-radius: 20px;
+    border-radius: 12px;
     background: #{"alpha(@foreground, 0.05)"};
   }
 
@@ -248,26 +247,19 @@ window.SidePanel {
 
   button.trend-metric,
   .trend-metric > button {
-    padding: 5px 9px;
-    border-radius: 999px;
+    padding: 6px 9px;
+    border-radius: 8px;
     font-size: 12px;
-    background: transparent;
-    border: 1px solid #{"alpha(@foreground, 0.12)"};
-    color: #{"alpha(@foreground, 0.8)"};
+    background: #{"alpha(@foreground, 0.06)"};
 
     &:hover {
-      background: #{"alpha(@foreground, 0.08)"};
-    }
-    &:checked {
-      border-color: transparent;
-      background: #{"alpha(@accent, 0.22)"};
-      color: #{"@foreground"};
+      background: #{"alpha(@foreground, 0.12)"};
     }
   }
+  button.trend-metric:checked,
   .trend-metric.more.active > button {
-    border-color: transparent;
-    background: #{"alpha(@accent, 0.22)"};
-    color: #{"@foreground"};
+    background: #{"alpha(@accent, 0.28)"};
+    font-weight: 600;
   }
   .trend-metric-menu > contents {
     padding: 6px;
