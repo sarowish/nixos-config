@@ -8,7 +8,7 @@ import GLib from "gi://GLib?version=2.0"
 import { timeout } from "ags/time"
 import { createSidePanel } from "../side-panel/SidePanel"
 import { createVolumeOsd } from "../services/volume-osd"
-import type { createPower } from "../services/power"
+import type { createPower, PowerAction } from "../services/power"
 import type { createWeather } from "../services/weather"
 import type { createMired, MiredState } from "../services/mired"
 import { temperaturePosition } from "../services/mired-temperature"
@@ -129,6 +129,7 @@ app.start({
       let dismissPanel!: () => void
       let launched: Gdk.Monitor | undefined
       const scheduleRequests: number[] = []
+      const powerActions: PowerAction[] = []
       let weatherRefreshes = 0
       let refreshedWhileSliding = false
       createRoot((cleanup) => {
@@ -147,8 +148,9 @@ app.start({
             return true
           },
           cancelShutdown: async () => false,
-          act: async () => {
-            throw new Error("Power actions must not run in a smoke test")
+          act: async (action) => {
+            powerActions.push(action)
+            return false
           },
         }
         const [location, updateLocation] = createState<WeatherLocation | null>(null)
@@ -581,18 +583,20 @@ app.start({
         "Stale weather should refresh once after the panel finishes sliding in",
       )
       check(window.get_width() <= 440, "Loaded weather or schedule stretched the panel")
-      const dndSwitches = widgets(window).filter(
-        (widget): widget is Gtk.Switch =>
-          widget instanceof Gtk.Switch && widget.has_css_class("notification-dnd-switch"),
-      )
-      check(dndSwitches.length === 1, "The notification section must offer a native DND switch")
-      dndSwitches[0].active = true
-      check(fixture.notifications.dnd.peek(), "Changing the DND switch must update the service")
-      fixture.notifications.toggleDnd()
+      const dndTile = widgets(window).find(
+        (widget) =>
+          widget instanceof Gtk.Button &&
+          widgets(widget).some(
+            (child) => child instanceof Gtk.Label && child.label === "Do not disturb",
+          ),
+      ) as Gtk.Button
+      dndTile.emit("clicked")
       check(
-        !fixture.notifications.dnd.peek() && !dndSwitches[0].active,
-        "External DND changes must update the switch without toggling the service again",
+        fixture.notifications.dnd.peek() && dndTile.has_css_class("active"),
+        "The tile must turn Do not disturb on and show it",
       )
+      fixture.notifications.toggleDnd()
+      check(!dndTile.has_css_class("active"), "The tile must follow changes made elsewhere")
       const arrive = (id: number, critical: boolean) =>
         fixture.state.receive(
           { ...fixture.notifications.snapshot.peek().history[0], id, critical },
@@ -975,12 +979,18 @@ app.start({
         check(!outputs.get_mapped(), "Audio output choices should collapse when the panel closes")
       }
       // The countdown to a schedule set elsewhere, 94 minutes and 20 seconds away.
-      const scheduleShortcut = all.find((widget) =>
-        widget.has_css_class("schedule-shortcut"),
-      ) as Gtk.Button
+      const tile = (name: string) =>
+        all.find(
+          (widget) =>
+            widget.has_css_class("tile") &&
+            widgets(widget).some((child) => child instanceof Gtk.Label && child.label === name),
+        ) as Gtk.Button
+      const timerTile = tile("Shutdown timer")
       check(
-        scheduleShortcut.get_mapped() && scheduleShortcut.tooltip_text === "In 1 h 35 min",
-        `The schedule should show the time left: ${scheduleShortcut.tooltip_text}`,
+        timerTile.get_mapped() &&
+          timerTile.has_css_class("active") &&
+          timerTile.tooltip_text?.startsWith("In 1 h 35 min"),
+        `The schedule should show the time left: ${timerTile.tooltip_text}`,
       )
       const editor = all.find((widget) => widget.has_css_class("shutdown-editor"))!
       const editorEntry = (name: string) =>
@@ -1006,7 +1016,7 @@ app.start({
           )
           .join()
       async function openEditor() {
-        scheduleShortcut.emit("clicked")
+        timerTile.emit("clicked")
         await wait(300)
       }
 
@@ -1019,6 +1029,10 @@ app.start({
       check(
         duration.text === "1 h 35 min" && confirm.label === "Update" && !confirm.sensitive,
         "An existing schedule should open unchanged, with nothing to update yet",
+      )
+      check(
+        Boolean(time.get_state_flags() & Gtk.StateFlags.FOCUS_WITHIN),
+        "The editor should open ready for typing a time",
       )
       editorButton("+5").emit("clicked")
       check(duration.text === "1 h 40 min" && confirm.sensitive, "A change should enable Update")
@@ -1040,7 +1054,7 @@ app.start({
       )
       const beforeUpdate = Date.now()
       confirm.emit("clicked")
-      await wait(20)
+      await wait(300)
       check(
         scheduleRequests.length === 1 &&
           scheduleRequests[0] >= beforeUpdate + 88 * 60_000 &&
@@ -1123,33 +1137,51 @@ app.start({
         !editor.get_mapped() && window.visible,
         "Escape should close the editor before it closes the panel",
       )
-      const totals = widgets(window).filter((widget) =>
+      const powerBar = all.find((widget) => widget.has_css_class("power-bar"))!
+      const powerButton = (label: string) =>
+        widgets(powerBar).find(
+          (widget) =>
+            widget instanceof Gtk.Button &&
+            widget.get_mapped() &&
+            widgets(widget).some((child) => child instanceof Gtk.Label && child.label === label),
+        ) as Gtk.Button
+      const barHeight = powerBar.get_height()
+      powerButton("Restart").emit("clicked")
+      powerButton("Restart").emit("clicked")
+      await wait(200)
+      check(
+        powerActions.length === 0 && window.get_focus() === powerButton("Cancel"),
+        "A double click must not confirm its own question, and Cancel should have the focus",
+      )
+      check(powerBar.get_height() === barHeight, "The question must not move the rest of the panel")
+      sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+      await wait(200)
+      check(
+        window.visible && powerButton("Shut down").get_mapped() && !powerButton("Cancel"),
+        "Escape should cancel the question before it closes the panel",
+      )
+      powerButton("Shut down").emit("clicked")
+      await wait(600)
+      powerButton("Shut down").emit("clicked")
+      await wait(20)
+      check(powerActions.join() === "poweroff", "Confirming should run the action that was asked")
+
+      const section = all.find((widget) => widget.has_css_class("notification-section"))!
+      const total = widgets(section).find((widget) =>
         widget.has_css_class("notification-total"),
-      ) as Gtk.Label[]
-      const clearButtons = widgets(window).filter(
-        (widget): widget is Gtk.Button =>
-          widget instanceof Gtk.Button && widget.label === "Clear all",
-      )
-      check(
-        clearButtons.length === 1 && clearButtons[0].sensitive,
-        "The notification section must allow clearing retained history",
-      )
+      ) as Gtk.Label
+      const clearAll = widgets(section).find(
+        (widget) => widget instanceof Gtk.Button && widget.label === "Clear all",
+      ) as Gtk.Button
       const retained = fixture.notifications.snapshot.peek().history[0]
-      clearButtons[0].emit("clicked")
+      clearAll.emit("clicked")
       check(
-        fixture.notifications.snapshot.peek().history.length === 0 &&
-          totals.every((total) => !total.visible) &&
-          !clearButtons[0].sensitive,
-        "Clearing the last entry must hide the zero total and disable Clear all",
+        fixture.notifications.snapshot.peek().history.length === 0 && !section.visible,
+        "Clearing every notification must hide their section",
       )
       fixture.state.receive({ ...retained, id: 12, critical: false }, 0)
-      check(
-        totals.every((total) => total.visible && total.label === "1") && clearButtons[0].sensitive,
-        "New history must restore the total and enable Clear all after the empty state",
-      )
-      const wallpaper = all.find(
-        (widget) => widget instanceof Gtk.Button && widget.has_css_class("wallpaper-shortcut"),
-      ) as Gtk.Button
+      check(section.visible && total.label === "1", "A new notification must bring it back")
+      const wallpaper = tile("Wallpapers")
       const miredCard = all.find((widget) => widget.has_css_class("mired-card")) as Gtk.Box
       const audioCard = all.find((widget) => widget.has_css_class("audio-card")) as Gtk.Box
       const miredToggle = widgets(miredCard).find((widget) =>

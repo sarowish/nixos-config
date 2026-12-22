@@ -41,7 +41,7 @@ function dayPhrase(when: number, now: number) {
 
 type Field = { reset: () => void; finish: () => boolean }
 
-export default function ShutdownEditor({
+export function createShutdownEditor({
   power,
   open,
   onClose,
@@ -262,11 +262,6 @@ export default function ShutdownEditor({
     const timer = interval(1000, () => setNow(Date.now()))
     onCleanup(() => timer.cancel())
   })
-  time.connect("map", () => {
-    time.grab_focus()
-    time.select_region(0, -1)
-  })
-
   const choice = (selected: Accessor<boolean>, label: string, onClicked: () => void) => (
     <button
       class={selected((value) => (value ? "choice selected" : "choice"))}
@@ -275,7 +270,7 @@ export default function ShutdownEditor({
     />
   )
 
-  return (
+  const widget = (
     <box class="shutdown-editor" orientation={Gtk.Orientation.VERTICAL} spacing={10}>
       <box spacing={4}>
         <button class="back-button" tooltipText="Back (Escape)" onClicked={onClose}>
@@ -365,4 +360,12 @@ export default function ShutdownEditor({
       </box>
     </box>
   ) as Gtk.Box
+
+  return {
+    widget,
+    focus() {
+      time.grab_focus()
+      time.select_region(0, -1)
+    },
+  }
 }

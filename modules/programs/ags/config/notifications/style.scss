@@ -153,42 +153,6 @@ window.SidePanel {
   .notification-heading .notification-clear {
     padding: 0;
   }
-  .notification-dnd {
-    min-height: 28px;
-    font-size: 12px;
-    color: #{"alpha(@foreground, 0.8)"};
-  }
-  .notification-dnd-switch {
-    min-width: 28px;
-    min-height: 16px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid #{"alpha(@foreground, 0.11)"};
-    border-radius: 12px;
-    background: #{"alpha(@foreground, 0.13)"};
-    box-shadow: none;
-    image {
-      -gtk-icon-size: 1px;
-      opacity: 0;
-    }
-    slider {
-      min-width: 12px;
-      min-height: 12px;
-      margin: 2px;
-      padding: 0;
-      border: none;
-      border-radius: 50%;
-      background: #{"alpha(@foreground, 0.77)"};
-      box-shadow: none;
-    }
-    &:checked {
-      background: #{"@accent"};
-      border-color: #{"@accent"};
-      slider {
-        background: #{"mix(@background, @foreground, 0.06)"};
-      }
-    }
-  }
   .notification-group-toggle {
     padding: 2px 0;
     background: transparent;
@@ -211,10 +175,6 @@ window.SidePanel {
       color: #{"@foreground"};
       background: transparent;
     }
-  }
-  .notification-empty {
-    padding: 20px 0;
-    color: #{"alpha(@foreground, 0.6)"};
   }
   .notification-scroller scrollbar.vertical {
     min-width: 6px;

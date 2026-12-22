@@ -98,17 +98,6 @@ window.SidePanel {
       // Lines the arrow itself up with the edge of the controls below.
       margin-left: -7px;
     }
-    &.destructive {
-      background: #{"alpha(@urgent, 0.2)"};
-      color: #{"@urgent"};
-
-      &:hover {
-        background: #{"alpha(@urgent, 0.32)"};
-      }
-      &:active {
-        background: #{"alpha(@urgent, 0.45)"};
-      }
-    }
   }
 
   entry {
@@ -124,10 +113,6 @@ window.SidePanel {
     }
   }
 
-  .wallpaper-shortcut {
-    padding: 12px;
-    border-radius: 12px;
-  }
   .weather-summary {
     // The hover fill reaches past the row, so its contents line up with the sections below.
     margin: -6px -8px;
@@ -629,9 +614,54 @@ window.SidePanel {
     }
   }
 
-  .power-actions button {
-    padding: 13px 4px;
-    font-size: 11px;
+  .tile {
+    padding: 11px 10px;
+    border-radius: 12px;
+
+    .tile-state {
+      font-size: 12px;
+      font-feature-settings: "tnum";
+      color: #{"alpha(@foreground, 0.6)"};
+    }
+    .tile-name {
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    &.active {
+      background: #{"alpha(@accent, 0.2)"};
+      &:hover {
+        background: #{"alpha(@accent, 0.28)"};
+      }
+      image {
+        color: #{"@accent"};
+      }
+      .tile-state {
+        color: inherit;
+      }
+    }
+  }
+  .power-bar {
+    border-radius: 12px;
+    background: #{"alpha(@foreground, 0.06)"};
+
+    .power-action {
+      padding: 10px 4px;
+      border-radius: 12px;
+      background: transparent;
+      font-size: 11px;
+      &:hover {
+        background: #{"alpha(@foreground, 0.1)"};
+      }
+      &:active {
+        background: #{"alpha(@accent, 0.18)"};
+      }
+    }
+    .power-confirmation {
+      padding: 0 10px 0 14px;
+      button {
+        padding: 8px 16px;
+      }
+    }
   }
   .shutdown-editor {
     padding: 10px 12px 12px;

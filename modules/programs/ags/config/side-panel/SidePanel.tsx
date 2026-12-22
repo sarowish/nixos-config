@@ -13,7 +13,7 @@ import WeatherCard from "./WeatherCard"
 import WeatherPage from "./WeatherPage"
 import AudioControls from "./AudioControls"
 import { createMiredControls } from "./MiredControls"
-import { createPowerControls } from "./PowerControls"
+import { createQuickActions } from "./QuickActions"
 import type { Notifications } from "../services/notifications"
 import { NotificationSection } from "../notifications/NotificationHistory"
 import Cairo from "cairo"
@@ -52,7 +52,18 @@ export function createSidePanel({
   const [page, setPage] = createState<"controls" | "weather">("controls")
   const weatherActive = createComputed(() => open() && page() === "weather")
   const miredControls = createMiredControls(mired)
-  const powerControls = createPowerControls({ power, now, open, onClose: () => close() })
+  const quickActions = createQuickActions({
+    power,
+    notifications,
+    now,
+    open,
+    onOpenWallpapers: () => {
+      const output = monitor.peek()
+      close()
+      if (output) openWallpapers(output)
+    },
+    onClose: () => close(),
+  })
   let progress = 0
   let target = 0
   let from = 0
@@ -123,21 +134,7 @@ export function createSidePanel({
         <NotificationSection notifications={notifications} />
         <AudioControls />
         {miredControls.widget}
-        <button
-          class="wallpaper-shortcut"
-          onClicked={() => {
-            const output = monitor.peek()
-            close()
-            if (output) openWallpapers(output)
-          }}
-        >
-          <box spacing={12}>
-            <image iconName="preferences-desktop-wallpaper-symbolic" pixelSize={18} />
-            <label class="section-title" xalign={0} hexpand label="Wallpapers" />
-            <image class="row-arrow" iconName="go-next-symbolic" pixelSize={14} />
-          </box>
-        </button>
-        {powerControls.widget}
+        {quickActions.widget}
       </box>
     </scrolledwindow>
   ) as Gtk.ScrolledWindow
@@ -195,7 +192,7 @@ export function createSidePanel({
   })
   keys.connect("key-pressed", (_keys, key) => {
     if (key !== Gdk.KEY_Escape) return false
-    if (miredControls.cancelEdit() || powerControls.cancelEdit()) return true
+    if (miredControls.cancelEdit() || quickActions.cancel()) return true
     close()
     return true
   })

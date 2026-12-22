@@ -1,50 +1,11 @@
 import { createComputed, createEffect, createMemo, createState, For, This } from "ags"
-import { Gdk, Gtk } from "ags/gtk4"
+import { Gtk } from "ags/gtk4"
 import Pango from "gi://Pango?version=1.0"
 import type { Notifications } from "../services/notifications"
 import { notificationGroups } from "../services/notification-state"
 import NotificationCard from "./NotificationCard"
 import { AppIcon } from "./NotificationArtwork"
 import { repaintOnChange } from "../widgets/repaint"
-
-function DndControl({ notifications }: { notifications: Notifications }) {
-  return (
-    <box
-      class="notification-dnd"
-      spacing={9}
-      tooltipText="Do not disturb (critical notifications can still appear)"
-    >
-      <Gtk.Switch
-        class="notification-dnd-switch"
-        valign={Gtk.Align.CENTER}
-        active={notifications.dnd}
-        onNotifyActive={(toggle: Gtk.Switch) => {
-          if (toggle.active !== notifications.dnd.peek()) notifications.toggleDnd()
-        }}
-        $={(toggle: Gtk.Switch) =>
-          toggle.update_property([Gtk.AccessibleProperty.LABEL], ["Do not disturb"])
-        }
-      />
-      <label label="Do not disturb">
-        <Gtk.GestureClick
-          button={Gdk.BUTTON_PRIMARY}
-          onReleased={() => notifications.toggleDnd()}
-        />
-      </label>
-    </box>
-  )
-}
-
-function HistoryCount({ notifications }: { notifications: Notifications }) {
-  const count = createMemo(() => notifications.snapshot().history.length)
-  return (
-    <label
-      class="notification-total"
-      label={count((value) => `${value}`)}
-      visible={count((value) => value > 0)}
-    />
-  )
-}
 
 function HistoryGroup({
   groupKey,
@@ -168,11 +129,6 @@ function NotificationList({ notifications }: { notifications: Notifications }) {
   )
   return (
     <This this={list}>
-      <label
-        class="notification-empty"
-        visible={keys((value) => value.length === 0)}
-        label="No notifications"
-      />
       <For each={keys}>
         {(key) => <HistoryGroup groupKey={key} notifications={notifications} onChanged={repaint} />}
       </For>
@@ -182,19 +138,25 @@ function NotificationList({ notifications }: { notifications: Notifications }) {
 
 export function NotificationSection({ notifications }: { notifications: Notifications }) {
   return (
-    <box class="notification-section" orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+    <box
+      class="notification-section"
+      orientation={Gtk.Orientation.VERTICAL}
+      spacing={8}
+      visible={notifications.snapshot((value) => value.history.length > 0)}
+    >
       <box class="notification-heading" spacing={8}>
         <label class="section-title" xalign={0} label="Notifications" />
-        <HistoryCount notifications={notifications} />
+        <label
+          class="notification-total"
+          label={notifications.snapshot((value) => `${value.history.length}`)}
+        />
         <box hexpand />
         <button
           class="notification-clear"
           label="Clear all"
-          sensitive={notifications.snapshot((value) => value.history.length > 0)}
           onClicked={() => notifications.clear()}
         />
       </box>
-      <DndControl notifications={notifications} />
       <scrolledwindow
         class="notification-scroller"
         hscrollbarPolicy={Gtk.PolicyType.NEVER}
