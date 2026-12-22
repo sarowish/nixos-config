@@ -55,7 +55,6 @@ export function createNotificationText({
   const title = (
     <label
       class="notification-title"
-      hexpand={!popup}
       xalign={0}
       wrap
       maxWidthChars={36}

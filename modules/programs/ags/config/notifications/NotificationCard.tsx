@@ -19,10 +19,19 @@ type CardProps = {
   entry: Accessor<NotificationEntry>
   notifications: Notifications
   popup?: boolean
+  // Whether a message in the panel has its own dismiss button. A message that is alone in its card
+  // is dismissed with the card.
+  dismissible?: Accessor<boolean>
   onChanged?: () => void
 }
 
-function createCardContent({ entry, notifications, popup = false, onChanged }: CardProps) {
+function createCardContent({
+  entry,
+  notifications,
+  popup = false,
+  dismissible,
+  onChanged,
+}: CardProps) {
   const message = createNotificationText({ entry, popup, onChanged })
   const { title, body, expanded, setExpanded, truncated } = message
   const actions = createMemo(() => entry().actions)
@@ -32,7 +41,7 @@ function createCardContent({ entry, notifications, popup = false, onChanged }: C
   )
   const picture = NotificationImage({ entry, notifications, size: popup ? 64 : 58 })
   const text = (
-    <box orientation={Gtk.Orientation.VERTICAL} spacing={popup ? 0 : 5} hexpand>
+    <box orientation={Gtk.Orientation.VERTICAL} spacing={popup ? 0 : 2} hexpand>
       {popup ? (
         title
       ) : (
@@ -44,6 +53,14 @@ function createCardContent({ entry, notifications, popup = false, onChanged }: C
             label={receivedAt((value) => value.format("%H:%M") ?? "")}
             tooltipText={receivedAt((value) => value.format("%c") ?? "")}
           />
+          <label
+            class="notification-urgency"
+            valign={Gtk.Align.START}
+            label="Critical"
+            visible={entry((value) => value.critical)}
+          />
+          {/* Keeps the title clear of the dismiss button, which lies over this corner. */}
+          <box hexpand widthRequest={dismissible?.((value) => (value ? 20 : 0)) ?? 0} />
         </box>
       )}
       {body}
@@ -107,8 +124,9 @@ function createCardContent({ entry, notifications, popup = false, onChanged }: C
   const dismiss = (
     <button
       class="notification-dismiss"
+      halign={popup ? Gtk.Align.FILL : Gtk.Align.END}
       valign={Gtk.Align.START}
-      visible={createMemo(() => !popup || actions().length > 0)}
+      visible={popup ? createMemo(() => actions().length > 0) : (dismissible ?? false)}
       tooltipText="Dismiss notification"
       onClicked={() => notifications.dismiss(entry.peek().id)}
     >
@@ -151,12 +169,9 @@ function HistoryCardLayout({
     <box
       class={entry((value) => `NotificationCard${value.critical ? " critical" : ""}`)}
       orientation={Gtk.Orientation.VERTICAL}
-      spacing={12}
+      spacing={8}
     >
-      <box spacing={6}>
-        {toggle}
-        {dismiss}
-      </box>
+      <Gtk.Overlay $={(overlay: Gtk.Overlay) => overlay.add_overlay(dismiss)}>{toggle}</Gtk.Overlay>
       {footer}
     </box>
   ) as Gtk.Box

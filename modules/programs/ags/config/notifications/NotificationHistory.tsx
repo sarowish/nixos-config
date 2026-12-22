@@ -7,6 +7,8 @@ import NotificationCard from "./NotificationCard"
 import { AppIcon } from "./NotificationArtwork"
 import { repaintOnChange } from "../widgets/repaint"
 
+const collapsedCount = 3
+
 function HistoryGroup({
   groupKey,
   notifications,
@@ -16,7 +18,7 @@ function HistoryGroup({
   notifications: Notifications
   onChanged: () => void
 }) {
-  const [expanded, setExpanded] = createState(true)
+  const [expanded, setExpanded] = createState(false)
   createEffect(() => {
     expanded()
     onChanged()
@@ -28,75 +30,66 @@ function HistoryGroup({
   )
   const first = entries.peek()[0]
   const latest = createComputed(() => entries()[0] ?? first)
+  const several = createMemo(() => entries().length > 1)
+  const hidden = createMemo(() => Math.max(0, entries().length - collapsedCount))
   const visible = createMemo(
-    () => (expanded() ? entries() : entries().slice(0, 1)).map((entry) => entry.id),
+    () =>
+      entries()
+        .slice(0, expanded() ? undefined : collapsedCount)
+        .map((entry) => entry.id),
     {
       equals: (previous, next) =>
         previous.length === next.length && previous.every((id, index) => id === next[index]),
     },
   )
+  const clear = () => notifications.clear(groupKey)
   return (
-    <box class="notification-group" orientation={Gtk.Orientation.VERTICAL} spacing={12}>
-      <box spacing={8}>
-        <button
-          class="notification-group-toggle"
+    <box class="notification-group" orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+      <box class="notification-group-header" spacing={8}>
+        <AppIcon entry={latest} size={16} />
+        <label
+          class="notification-app-name"
+          label={latest((value) => value.app)}
+          tooltipText={latest((value) => value.app)}
+          ellipsize={Pango.EllipsizeMode.END}
+          xalign={0}
           hexpand
-          tooltipText={expanded((value) =>
-            value ? "Collapse app notifications" : "Expand app notifications",
-          )}
-          onClicked={() => setExpanded(!expanded.peek())}
-        >
-          <box spacing={8}>
-            <AppIcon entry={latest} size={20} />
-            <label
-              class="notification-app-name"
-              label={latest((value) => value.app)}
-              tooltipText={latest((value) => value.app)}
-              ellipsize={Pango.EllipsizeMode.END}
-              xalign={0}
-            />
-            <label class="notification-count" label={entries((value) => `${value.length}`)} />
-            <box hexpand />
-          </box>
-        </button>
-        <button
-          class="notification-clear"
-          label="Clear"
-          onClicked={() => notifications.clear(groupKey)}
         />
-      </box>
-      <box orientation={Gtk.Orientation.VERTICAL}>
-        <box class="notification-group-entries" orientation={Gtk.Orientation.VERTICAL} spacing={14}>
-          <For each={visible}>
-            {(id) => {
-              const initial = entries.peek().find((entry) => entry.id === id)!
-              const entry = createComputed(
-                () => entries().find((entry) => entry.id === id) ?? initial,
-              )
-              return (
-                <NotificationCard
-                  entry={entry}
-                  notifications={notifications}
-                  onChanged={onChanged}
-                />
-              )
-            }}
-          </For>
-        </box>
+        <button class="notification-clear" label="Clear" visible={several} onClicked={clear} />
         <button
-          class="notification-group-expand"
-          visible={createComputed(() => entries().length > 1)}
-          tooltipText={expanded((value) =>
-            value ? "Collapse app notifications" : "Show older notifications",
-          )}
-          onClicked={() => setExpanded(!expanded.peek())}
+          class="close-button"
+          tooltipText="Dismiss notification"
+          visible={several((value) => !value)}
+          onClicked={clear}
         >
-          <image
-            iconName={expanded((value) => (value ? "pan-up-symbolic" : "pan-down-symbolic"))}
-            pixelSize={12}
-          />
+          <image iconName="window-close-symbolic" pixelSize={12} />
         </button>
       </box>
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+        <For each={visible}>
+          {(id) => {
+            const initial = entries.peek().find((entry) => entry.id === id)!
+            const entry = createComputed(
+              () => entries().find((entry) => entry.id === id) ?? initial,
+            )
+            return (
+              <NotificationCard
+                entry={entry}
+                notifications={notifications}
+                dismissible={several}
+                onChanged={onChanged}
+              />
+            )
+          }}
+        </For>
+      </box>
+      <button
+        class="notification-group-expand"
+        halign={Gtk.Align.START}
+        visible={hidden((value) => value > 0)}
+        label={createMemo(() => (expanded() ? "Show less" : `${hidden()} more`))}
+        onClicked={() => setExpanded(!expanded.peek())}
+      />
     </box>
   )
 }
@@ -105,7 +98,7 @@ function NotificationList({ notifications }: { notifications: Notifications }) {
   const list = new Gtk.Box({
     css_classes: ["notification-list"],
     orientation: Gtk.Orientation.VERTICAL,
-    spacing: 24,
+    spacing: 8,
   })
   const repaint = repaintOnChange(list)
   // Popup expiry and hover publish snapshots too. Only changes to history

@@ -334,7 +334,29 @@ app.start({
           widgets(historyGroup).filter(
             (widget) => widget.has_css_class("NotificationCard") && widget.get_mapped(),
           ).length
-        check(mappedCards() === 10, "App groups must initially expose their retained notifications")
+        check(mappedCards() === 3, "A long app group must start with its latest three messages")
+        const more = widgets(historyGroup).find((widget) =>
+          widget.has_css_class("notification-group-expand"),
+        ) as Gtk.Button
+        check(
+          more.get_mapped() && more.label === "7 more",
+          "A long app group must say how many messages it leaves out",
+        )
+        const [, moreBounds] = more.compute_bounds(historyGroup)
+        const [, lastCardBounds] = widgets(historyGroup)
+          .filter((widget) => widget.has_css_class("NotificationCard"))
+          .at(-1)!
+          .compute_bounds(historyGroup)
+        check(
+          moreBounds.get_y() >= lastCardBounds.get_y() + lastCardBounds.get_height(),
+          "The line for older messages must follow the messages",
+        )
+        more.emit("clicked")
+        await wait(300)
+        check(
+          mappedCards() === 10 && more.label === "Show less",
+          "Expanding an app group must show every message and offer to shorten it again",
+        )
         const historyCards = widgets(historyGroup).filter((widget) =>
           widget.has_css_class("NotificationCard"),
         )
@@ -357,7 +379,7 @@ app.start({
         check(
           titleBounds.get_width() > 0 &&
             timeBounds.get_x() >= titleBounds.get_x() + titleBounds.get_width(),
-          "Long titles must leave a separate, non-overlapping timestamp column",
+          "A long title must not run into the time beside it",
         )
         check(
           timeBounds.get_x() + timeBounds.get_width() <= firstCard.get_width(),
@@ -395,52 +417,9 @@ app.start({
           total.visible && total.label === "11" && countGap >= 0 && countGap <= 12,
           "The notification total must appear beside the section title",
         )
-        const groupToggle = widgets(historyGroup).find(
-          (widget) =>
-            widget instanceof Gtk.Button && widget.has_css_class("notification-group-toggle"),
-        ) as Gtk.Button
-        const groupExpand = widgets(historyGroup).find(
-          (widget) =>
-            widget instanceof Gtk.Button && widget.has_css_class("notification-group-expand"),
-        ) as Gtk.Button
-        check(
-          groupExpand.get_mapped() &&
-            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-up-symbolic",
-          "Expanded groups must offer an upward collapse chevron",
-        )
-        groupToggle.emit("clicked")
-        await wait(30)
-        check(mappedCards() === 1, "App groups must still support manual collapse")
-        check(
-          groupExpand.get_mapped() &&
-            groupExpand.get_height() <= 16 &&
-            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-down-symbolic",
-          "Collapsed groups must expose a compact expansion control",
-        )
-        const [, iconBounds] = groupExpand.get_child()!.compute_bounds(historyGroup)
-        const [, cardBounds] = firstCard.compute_bounds(historyGroup)
-        check(
-          Math.abs(
-            iconBounds.get_x() +
-              iconBounds.get_width() / 2 -
-              cardBounds.get_x() -
-              cardBounds.get_width() / 2,
-          ) <= 1,
-          "The group expansion chevron must be centered beneath the notification",
-        )
-        groupExpand.emit("clicked")
-        await wait(30)
-        check(
-          mappedCards() === 10 &&
-            groupExpand.get_mapped() &&
-            (groupExpand.get_child() as Gtk.Image).icon_name === "pan-up-symbolic",
-          "The bottom chevron must reopen the group and switch to collapse",
-        )
-        groupExpand.emit("clicked")
-        await wait(30)
-        check(mappedCards() === 1, "The upward chevron must collapse the group")
-        groupExpand.emit("clicked")
-        await wait(30)
+        more.emit("clicked")
+        await wait(300)
+        check(mappedCards() === 3, "Show less must return to the latest three messages")
         const singleGroup = widgets(window).find(
           (widget) =>
             widget.has_css_class("notification-group") &&
@@ -448,19 +427,20 @@ app.start({
               (child) => child instanceof Gtk.Label && child.label === "Panel smoke test",
             ),
         )!
-        const singleToggle = widgets(singleGroup).find(
-          (widget) =>
-            widget instanceof Gtk.Button && widget.has_css_class("notification-group-toggle"),
-        ) as Gtk.Button
-        singleToggle.emit("clicked")
-        await wait(30)
+        const mappedButtons = (root: Gtk.Widget, name: string) =>
+          widgets(root).filter((widget) => widget.has_css_class(name) && widget.get_mapped()).length
         check(
-          !widgets(singleGroup).some(
-            (widget) => widget.has_css_class("notification-group-expand") && widget.get_mapped(),
-          ),
-          "A single notification must never suggest hidden entries",
+          mappedButtons(singleGroup, "notification-group-expand") === 0 &&
+            mappedButtons(singleGroup, "close-button") === 1 &&
+            mappedButtons(singleGroup, "notification-dismiss") === 0,
+          "A message alone in its card must have one dismiss button and no line for older messages",
         )
-        singleToggle.emit("clicked")
+        check(
+          mappedButtons(historyGroup, "notification-clear") === 1 &&
+            mappedButtons(historyGroup, "close-button") === 0 &&
+            mappedButtons(historyGroup, "notification-dismiss") === 3,
+          "Messages that share a card must each have a dismiss button, and the card one Clear",
+        )
         if (popupWindow.gdkmonitor === monitor) {
           const popupRect = notificationPopups.bounds.peek()
           check(

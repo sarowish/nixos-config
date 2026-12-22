@@ -49,11 +49,10 @@ window.NotificationPopups {
   }
   .notification-action {
     padding: 8px 12px;
-    color: #{"@accent"};
-    background: #{"alpha(@accent, 0.12)"};
+    background: #{"alpha(@foreground, 0.08)"};
     font-size: 12px;
     &:hover {
-      background: #{"alpha(@accent, 0.2)"};
+      background: #{"alpha(@foreground, 0.14)"};
     }
   }
   .notification-actions,
@@ -116,25 +115,43 @@ window.NotificationPopups {
 }
 
 window.SidePanel {
-  .NotificationCard {
-    padding: 10px;
-    border-radius: 10px;
-    border: 1px solid #{"alpha(@foreground, 0.07)"};
-    background: #{"alpha(@foreground, 0.03)"};
+  .notification-group {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #{"alpha(@foreground, 0.05)"};
+  }
+  .notification-group-header {
+    min-height: 18px;
+  }
+  .notification-group-header .close-button {
+    // Lines the icon up with the text below, like the "Clear" label of a longer group.
+    margin-right: -3px;
+  }
+  .notification-app-name {
+    font-size: 12px;
+    color: #{"alpha(@foreground, 0.65)"};
+  }
+  .notification-body {
+    font-size: 13.5px;
+    color: #{"alpha(@foreground, 0.8)"};
+  }
+  .notification-entry-time,
+  .notification-urgency {
+    // Lines the small text up with the first line of the title.
+    margin-top: 3px;
   }
   .notification-entry-time {
     font-size: 11px;
     font-weight: 400;
     color: #{"alpha(@foreground, 0.5)"};
   }
-  .notification-total,
-  .notification-count {
+  .notification-total {
     font-size: 11px;
     font-weight: 400;
     color: #{"alpha(@foreground, 0.55)"};
   }
   .notification-clear {
-    padding: 5px 3px;
+    padding: 0;
     background: transparent;
     font-size: 12px;
     color: #{"alpha(@foreground, 0.6)"};
@@ -145,30 +162,11 @@ window.SidePanel {
     &:hover {
       color: #{"@foreground"};
     }
-    &:disabled {
-      color: #{"alpha(@foreground, 0.27)"};
-      opacity: 1;
-    }
-  }
-  .notification-heading .notification-clear {
-    padding: 0;
-  }
-  .notification-group-toggle {
-    padding: 2px 0;
-    background: transparent;
-    font-size: 12px;
-    &:hover,
-    &:active {
-      background: transparent;
-    }
-    .notification-app-name {
-      font-weight: 500;
-    }
   }
   .notification-group-expand {
     padding: 0;
-    min-height: 12px;
-    color: #{"alpha(@foreground, 0.5)"};
+    font-size: 12px;
+    color: #{"alpha(@foreground, 0.6)"};
     background: transparent;
     &:hover,
     &:active {
@@ -210,18 +208,34 @@ window.SidePanel {
   .NotificationCard .notification-content {
     padding: 0;
     background: transparent;
+    &:focus-visible {
+      outline-offset: 3px;
+    }
+  }
+  .NotificationCard .notification-dismiss {
+    padding: 3px;
+    border-radius: 50%;
+    background: #{"alpha(@foreground, 0.12)"};
+    opacity: 0;
+    transition: opacity 120ms ease;
+    &:hover {
+      color: #{"@foreground"};
+      background: #{"alpha(@foreground, 0.2)"};
+    }
+  }
+  .NotificationCard:hover .notification-dismiss,
+  .NotificationCard:focus-within .notification-dismiss {
+    opacity: 1;
   }
   .NotificationCard .notification-expand {
     padding: 0;
     font-size: 12px;
-    color: #{"@accent"};
+    color: #{"alpha(@foreground, 0.6)"};
     background: transparent;
     &:hover,
     &:active {
+      color: #{"@foreground"};
       background: transparent;
-    }
-    &:hover label {
-      text-decoration-line: underline;
     }
   }
 }
