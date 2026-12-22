@@ -80,6 +80,8 @@ async function checkReadoutCursor(
   for (let y = 0; y < reference.height; y++)
     for (let x = 0; x < reference.width; x++) {
       if (Math.abs(x - cursorX) <= 8) continue
+      // The focused field has a background, which shows through all but the solid digits.
+      if (reference.pixels[y * reference.stride + x * reference.channels + 3] < 255) continue
       for (let c = 0; c < reference.channels; c++)
         check(
           reference.pixels[y * reference.stride + x * reference.channels + c] ===
@@ -612,6 +614,15 @@ app.start({
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-summary"),
       ) as Gtk.Button
       const weatherPage = all.find((widget) => widget.has_css_class("weather-page"))!
+      const sidePanelKeys = () => {
+        const controllers = window.observe_controllers()
+        for (let index = 0; index < controllers.get_n_items(); index++) {
+          const controller = controllers.get_item(index)
+          if (controller instanceof Gtk.EventControllerKey && controller.name === "panel-keys")
+            return controller
+        }
+        throw new Error("Side panel must have an Escape key controller")
+      }
       const controls = all.find((widget) => widget.has_css_class("control-page"))!
       const back = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-back"),
@@ -963,284 +974,154 @@ app.start({
         await wait(250)
         check(!outputs.get_mapped(), "Audio output choices should collapse when the panel closes")
       }
-      const schedule = all.find(
-        (widget) => widget instanceof Gtk.Label && widget.label.includes("remaining"),
-      )
-      check(schedule?.get_mapped(), "Scheduled shutdown is not visible inside the panel")
-      const reschedule = all.find(
-        (widget) => widget instanceof Gtk.Button && widget.label === "Reschedule",
+      // The countdown to a schedule set elsewhere, 94 minutes and 20 seconds away.
+      const scheduleShortcut = all.find((widget) =>
+        widget.has_css_class("schedule-shortcut"),
       ) as Gtk.Button
-      reschedule.emit("clicked")
-      await wait(250)
       check(
-        window.get_height() <= screen.height - gap * 2,
-        "Expanded scheduling overflowed the monitor",
+        scheduleShortcut.get_mapped() && scheduleShortcut.tooltip_text === "In 1 h 35 min",
+        `The schedule should show the time left: ${scheduleShortcut.tooltip_text}`,
       )
-      check(
-        window.get_width() <= 440,
-        "The expanded duration readout stretched the panel beyond its intended width",
-      )
-      const minutes = all.find(
-        (widget) => widget instanceof Gtk.Entry && widget.has_css_class("shutdown-minutes"),
-      ) as Gtk.Entry
-      const preview = all.find(
-        (widget) => widget instanceof Gtk.Label && widget.has_css_class("schedule-preview"),
-      ) as Gtk.Label
-      const durationMode = all.find(
-        (widget) => widget instanceof Gtk.ToggleButton && widget.label === "In minutes",
-      ) as Gtk.ToggleButton
-      const timeMode = all.find(
-        (widget) => widget instanceof Gtk.ToggleButton && widget.label === "At a time",
-      ) as Gtk.ToggleButton
-      const control = all.find((widget) => widget.has_css_class("schedule-control"))!
-      const adjust = (label: string) =>
-        all.find((widget) => widget instanceof Gtk.Button && widget.label === label) as Gtk.Button
-      const bounds = (widget: Gtk.Widget) => widget.compute_bounds(control)[1]
-      check(
-        control.get_width() < window.get_width() - 50,
-        "The integrated control should leave space on both sides of the panel",
-      )
-      for (const [top, bottom] of [
-        ["−5", "−1"],
-        ["+5", "+1"],
-      ]) {
-        const upper = bounds(adjust(top))
-        const lower = bounds(adjust(bottom))
-        check(
-          Math.abs(upper.get_y() - 1) <= 1 &&
-            Math.abs(upper.get_y() + upper.get_height() - lower.get_y()) <= 1 &&
-            Math.abs(lower.get_y() + lower.get_height() - (control.get_height() - 1)) <= 1,
-          "Five-minute buttons must be above one-minute buttons and share the full side height",
-        )
-        check(
-          top === "−5"
-            ? Math.abs(upper.get_x() - 1) <= 1
-            : Math.abs(upper.get_x() + upper.get_width() - (control.get_width() - 1)) <= 1,
-          "Adjustment buttons must be flush with the control's outer edges",
-        )
-      }
-      const presets = all.find((widget) => widget.has_css_class("schedule-presets"))!
-      const presetBounds = bounds(presets)
-      const left = bounds(adjust("−5"))
-      const right = bounds(adjust("+5"))
-      check(
-        presetBounds.get_x() >= left.get_x() + left.get_width() &&
-          presetBounds.get_x() + presetBounds.get_width() <= right.get_x() &&
-          presetBounds.get_y() >= bounds(minutes).get_y() + minutes.get_height() &&
-          presetBounds.get_y() + presetBounds.get_height() < control.get_height(),
-        "Quick starts must sit inside the center, beneath the duration",
-      )
-      check(
-        durationMode.get_mapped() &&
-          timeMode.get_mapped() &&
-          durationMode.active &&
-          !timeMode.active,
-        "Both scheduling modes should be visible, with duration selected initially",
-      )
-      check(
-        minutes.get_mapped() && minutes.text === "95",
-        "Rescheduling should open with remaining minutes rounded up",
-      )
-      check(
-        Boolean(minutes.get_state_flags() & Gtk.StateFlags.FOCUS_WITHIN),
-        "Opening the scheduler should focus the minutes field",
-      )
-      check(
-        control.has_css_class("focused"),
-        "The integrated control should indicate keyboard focus",
-      )
-      minutes.text = "0"
-      minutes.emit("activate")
-      await wait(20)
-      check(scheduleRequests.length === 0, "An invalid duration must not schedule a shutdown")
-      for (const duration of [88, 95]) {
-        const before = Date.now()
-        minutes.text = String(duration)
-        const expectedClocks = [before, Date.now()].map((value) =>
-          GLib.DateTime.new_from_unix_local(Math.floor((value + duration * 60_000) / 1000)).format(
-            "%H:%M",
-          )!,
-        )
-        check(
-          preview.get_mapped() && expectedClocks.some((clock) => preview.label.includes(clock)),
-          "The duration should preview its resulting local clock time",
-        )
-        minutes.emit("activate")
-        await wait(20)
-        const when = scheduleRequests.at(-1)!
-        check(
-          when >= before + duration * 60_000 && when <= Date.now() + duration * 60_000,
-          "Enter should schedule the entered number of minutes",
-        )
-        check(
-          scheduleRequests.length === (duration === 88 ? 1 : 2),
-          "A single Enter should submit the duration once",
-        )
-        reschedule.emit("clicked")
-        await wait(200)
-      }
-      timeMode.emit("clicked")
-      await wait(20)
-      const date = all.find(
-        (widget) => widget instanceof Gtk.Entry && widget.placeholder_text === "YYYY-MM-DD",
-      ) as Gtk.Entry
-      const time = all.find(
-        (widget) => widget instanceof Gtk.Entry && widget.has_css_class("shutdown-time"),
-      ) as Gtk.Entry
-      check(
-        control.has_css_class("focused"),
-        "Switching to time entry should preserve the control's focus indicator",
-      )
-      check(
-        !minutes.get_mapped() &&
-          date.get_mapped() &&
-          time.get_mapped() &&
-          timeMode.active &&
-          !durationMode.active,
-        "Specific-time mode should reveal the date and time fields",
-      )
-      check(
-        window.get_width() <= 440,
-        "The expanded clock and date stretched the panel beyond its intended width",
-      )
-      await checkReadoutCursor(time, "12:34", durationMode, window)
-      date.text = "2099-12-31"
-      time.text = "23:58"
-      adjust("+5").emit("clicked")
-      check(
-        date.text === "2100-01-01" && time.text === "00:03",
-        "Clock adjustments across midnight must also update the date",
-      )
-      adjust("−5").emit("clicked")
-      check(
-        date.text === "2099-12-31" && time.text === "23:58",
-        "Subtracting across midnight must restore the previous date",
-      )
-      for (const [label, days] of [
-        ["Today", 0],
-        ["Tomorrow", 1],
-      ] as const) {
-        const button = all.find(
+      const editor = all.find((widget) => widget.has_css_class("shutdown-editor"))!
+      const editorEntry = (name: string) =>
+        widgets(editor).find((widget) => widget.has_css_class(name)) as Gtk.Entry
+      const editorButton = (label: string) =>
+        widgets(editor).find(
           (widget) => widget instanceof Gtk.Button && widget.label === label,
         ) as Gtk.Button
-        button.emit("clicked")
-        check(
-          date.text === GLib.DateTime.new_now_local().add_days(days)!.format("%F"),
-          "The date shortcuts should choose the current local day or the following day",
-        )
+      const time = editorEntry("shutdown-time")
+      const duration = editorEntry("shutdown-duration")
+      const date = editorEntry("shutdown-date")
+      const confirm = widgets(editor).find((widget) =>
+        widget.has_css_class("shutdown-confirm"),
+      ) as Gtk.Button
+      const clock = (when: number) =>
+        GLib.DateTime.new_from_unix_local(Math.floor(when / 1000)).format("%H:%M")!
+      const localDay = (days: number) => GLib.DateTime.new_now_local().add_days(days)!.format("%F")!
+      const selected = () =>
+        widgets(editor)
+          .filter((widget) => widget.has_css_class("selected"))
+          .map(
+            (widget) => (widget as Gtk.Button | (Gtk.Entry & { label?: string })).label ?? "date",
+          )
+          .join()
+      async function openEditor() {
+        scheduleShortcut.emit("clicked")
+        await wait(300)
       }
-      durationMode.emit("clicked")
+
+      await openEditor()
+      check(
+        editor.get_mapped() && window.get_height() <= screen.height - gap * 2,
+        "The shutdown editor overflowed the monitor",
+      )
+      check(window.get_width() === panelWidth, "The shutdown editor stretched the panel")
+      check(
+        duration.text === "1 h 35 min" && confirm.label === "Update" && !confirm.sensitive,
+        "An existing schedule should open unchanged, with nothing to update yet",
+      )
+      editorButton("+5").emit("clicked")
+      check(duration.text === "1 h 40 min" && confirm.sensitive, "A change should enable Update")
+      editorButton("−5").emit("clicked")
+      check(!confirm.sensitive, "Undoing the change should disable Update again")
+
+      // Each value follows the other while one of them is typed.
+      duration.grab_focus()
+      duration.text = "88"
+      const expected = [Date.now(), Date.now() + 1000].map((value) => clock(value + 88 * 60_000))
+      check(
+        duration.text === "88" && expected.includes(time.text),
+        "Typing a duration should update the clock time and leave the typed text alone",
+      )
+      duration.emit("activate")
+      check(
+        duration.text === "1 h 28 min" && window.get_focus() === confirm,
+        "Enter should tidy up the duration and move on to the confirm button",
+      )
+      const beforeUpdate = Date.now()
+      confirm.emit("clicked")
       await wait(20)
       check(
-        minutes.get_mapped() && minutes.text === "95" && durationMode.active && !timeMode.active,
-        "Changing modes should preserve the entered duration and update the selected mode",
+        scheduleRequests.length === 1 &&
+          scheduleRequests[0] >= beforeUpdate + 88 * 60_000 &&
+          scheduleRequests[0] <= Date.now() + 88 * 60_000 &&
+          !editor.get_mapped(),
+        "Confirming should schedule the typed duration once and close the editor",
       )
-      check(
-        control.has_css_class("focused"),
-        "Returning to duration entry should preserve the control's focus indicator",
-      )
-      timeMode.emit("clicked")
-      await wait(20)
-      const future = GLib.DateTime.new_now_local().add_hours(2)!
-      date.text = future.format("%F")!
-      time.text = future.format("%H:%M")!
-      time.emit("activate")
-      await wait(20)
-      check(
-        scheduleRequests.at(-1) === (future.to_unix() - future.get_second()) * 1000,
-        "Specific-time mode must still schedule the selected local date and time",
-      )
+
       setSchedule(null)
-      await wait(20)
-      const newSchedule = all.find(
-        (widget) =>
-          widget instanceof Gtk.Button &&
-          widget.get_mapped() &&
-          widgets(widget).some(
-            (child) => child instanceof Gtk.Label && child.label === "Schedule shutdown",
-          ),
-      ) as Gtk.Button
-      newSchedule.emit("clicked")
-      await wait(200)
+      await openEditor()
       check(
-        minutes.get_mapped() && minutes.text === "" && !preview.get_mapped(),
-        "A new schedule should start with an empty duration and no stale deadline preview",
+        duration.text === "1 hour" && selected().startsWith("1 hour"),
+        "A new timer should start one hour ahead",
       )
-      const apply = all.find(
-        (widget) => widget instanceof Gtk.Button && widget.has_css_class("schedule-submit"),
-      ) as Gtk.Button
+      await checkReadoutCursor(time, "12:34", confirm, window)
+      editorButton("30 min").emit("clicked")
       check(
-        control.has_css_class("focused") && !apply.sensitive,
-        "An empty draft should show focus on its control and disable the schedule button",
+        duration.text === "30 min" &&
+          selected().startsWith("30 min") &&
+          expectedLabel(30).includes(confirm.label!),
+        `A preset should set both values and name the result: ${confirm.label}`,
       )
-      check(
-        minutes.placeholder_text === "",
-        "The focused empty duration should show its cursor without the dash placeholder",
-      )
-      durationMode.grab_focus()
-      await wait(20)
-      check(
-        minutes.text === "" && minutes.placeholder_text === "—",
-        "The empty duration should restore its placeholder when focus leaves the field",
-      )
-      minutes.grab_focus()
-      await wait(20)
-      check(
-        minutes.text === "" && minutes.placeholder_text === "",
-        "Returning focus should hide the placeholder without filling the duration",
-      )
-      await checkReadoutCursor(minutes, "95", durationMode, window)
-      const requestsBeforeMouse = scheduleRequests.length
-      const preset = (value: number) =>
-        all.find(
-          (widget) =>
-            widget instanceof Gtk.Button &&
-            widget.tooltip_text === `Set duration to ${value} minutes`,
-        ) as Gtk.Button
-      adjust("+1").emit("clicked")
-      check(minutes.text === "1", "Mouse adjustment should work from an empty duration")
-      for (const value of [30, 60]) {
-        preset(value).emit("clicked")
-        check(
-          minutes.text === String(value) && preview.get_mapped(),
-          "A preset should populate the editable duration and its preview",
-        )
+      function expectedLabel(minutes: number) {
+        return [Date.now(), Date.now() - 1000].map((value) => {
+          const when = value + minutes * 60_000
+          const day = GLib.DateTime.new_from_unix_local(Math.floor(when / 1000)).format("%F")
+          return `Shut down ${day === localDay(0) ? "today" : "tomorrow"} at ${clock(when)}`
+        })
       }
-      preset(60).emit("clicked")
-      for (let i = 0; i < 6; i++) adjust("+5").emit("clicked")
-      adjust("−1").emit("clicked")
-      adjust("−1").emit("clicked")
+      editorButton("Tomorrow").emit("clicked")
       check(
-        minutes.text === "88",
-        "Mouse adjustments should support arbitrary durations such as 88 minutes",
+        selected() === "Tomorrow" && confirm.label!.startsWith("Shut down tomorrow at"),
+        "Choosing a day should keep the time and stop following the duration",
       )
-      adjust("+1").emit("clicked")
-      check(minutes.text === "89", "The one-minute increment should edit the duration")
-      preset(30).emit("clicked")
-      for (let i = 0; i < 6; i++) adjust("−5").emit("clicked")
+
+      // A time typed without a chosen day means its next occurrence.
+      editorButton("15 min").emit("clicked")
+      time.grab_focus()
+      const minuteAgo = clock(Date.now() - 60_000)
+      time.text = minuteAgo
+      const nextDay = minuteAgo === "23:59" ? "Today" : "Tomorrow"
       check(
-        minutes.text === "1" && !adjust("−1").sensitive && !adjust("−5").sensitive,
-        "Mouse adjustments must stop at one minute and disable further subtraction",
+        selected() === nextDay && confirm.sensitive,
+        `A time that has passed today should visibly select tomorrow: ${selected()}`,
       )
-      preset(60).emit("clicked")
-      for (let i = 0; i < 7; i++) adjust("+5").emit("clicked")
+      editorButton("Today").emit("clicked")
+      const error = widgets(editor).find((widget) =>
+        widget.has_css_class("shutdown-error"),
+      ) as Gtk.Label
       check(
-        minutes.text === "95" && scheduleRequests.length === requestsBeforeMouse,
-        "Presets and adjustments must edit the draft without scheduling it",
+        nextDay === "Today" || (!confirm.sensitive && error.visible),
+        "Choosing a day on which the time has passed must block confirming",
       )
-      check(apply.sensitive, "A valid draft should enable the schedule button")
-      const beforeMouseSchedule = Date.now()
-      apply.emit("clicked")
-      await wait(20)
+
+      time.grab_focus()
+      time.text = "25:00"
+      check(!confirm.sensitive && time.text === "25:00", "An impossible time must block confirming")
+      time.emit("activate")
       check(
-        scheduleRequests.length === requestsBeforeMouse + 1 &&
-          scheduleRequests.at(-1)! >= beforeMouseSchedule + 95 * 60_000 &&
-          scheduleRequests.at(-1)! <= Date.now() + 95 * 60_000,
-        "The schedule button should submit a duration composed entirely with mouse controls",
+        error.visible && error.label.includes("23:30") && window.get_focus() !== confirm,
+        "Enter on an impossible time should explain the format and stay in the field",
       )
+      editorButton("1 hour").emit("clicked")
+      check(!error.visible && confirm.sensitive, "Another choice should replace the invalid text")
+
+      date.grab_focus()
+      date.text = "2099-12-31"
+      date.emit("activate")
       check(
-        window.get_width() <= 440,
-        "Duration controls stretched the panel beyond its intended width",
+        selected() === "date" && confirm.label!.includes("31 Dec 2099"),
+        `A typed date should be selected and named: ${confirm.label}`,
+      )
+      editorButton("Tomorrow").emit("clicked")
+      check(date.text === "" && selected() === "Tomorrow", "Leaving the date should empty it")
+      check(scheduleRequests.length === 1, "Editing must not schedule anything by itself")
+
+      sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+      await wait(300)
+      check(
+        !editor.get_mapped() && window.visible,
+        "Escape should close the editor before it closes the panel",
       )
       const totals = widgets(window).filter((widget) =>
         widget.has_css_class("notification-total"),
@@ -1383,15 +1264,7 @@ app.start({
           miredStatus.label.includes("1000 to 25000"),
         "Out-of-range Kelvin entry must show validation without calling mired",
       )
-      let panelKeys: Gtk.EventControllerKey | undefined
-      const windowControllers = window.observe_controllers()
-      for (let i = 0; i < windowControllers.get_n_items(); i++) {
-        const controller = windowControllers.get_item(i)
-        if (controller instanceof Gtk.EventControllerKey && controller.name === "panel-keys")
-          panelKeys = controller
-      }
-      check(Boolean(panelKeys), "Side panel must have an Escape key controller")
-      panelKeys!.emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+      sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
       await wait(30)
       check(
         window.visible &&

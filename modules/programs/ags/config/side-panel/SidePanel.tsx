@@ -13,7 +13,7 @@ import WeatherCard from "./WeatherCard"
 import WeatherPage from "./WeatherPage"
 import AudioControls from "./AudioControls"
 import { createMiredControls } from "./MiredControls"
-import PowerControls from "./PowerControls"
+import { createPowerControls } from "./PowerControls"
 import type { Notifications } from "../services/notifications"
 import { NotificationSection } from "../notifications/NotificationHistory"
 import Cairo from "cairo"
@@ -52,6 +52,7 @@ export function createSidePanel({
   const [page, setPage] = createState<"controls" | "weather">("controls")
   const weatherActive = createComputed(() => open() && page() === "weather")
   const miredControls = createMiredControls(mired)
+  const powerControls = createPowerControls({ power, now, open, onClose: () => close() })
   let progress = 0
   let target = 0
   let from = 0
@@ -136,7 +137,7 @@ export function createSidePanel({
             <image class="row-arrow" iconName="go-next-symbolic" pixelSize={14} />
           </box>
         </button>
-        <PowerControls power={power} now={now} open={open} onClose={close} />
+        {powerControls.widget}
       </box>
     </scrolledwindow>
   ) as Gtk.ScrolledWindow
@@ -194,7 +195,7 @@ export function createSidePanel({
   })
   keys.connect("key-pressed", (_keys, key) => {
     if (key !== Gdk.KEY_Escape) return false
-    if (miredControls.cancelEdit()) return true
+    if (miredControls.cancelEdit() || powerControls.cancelEdit()) return true
     close()
     return true
   })

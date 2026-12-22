@@ -78,6 +78,25 @@ window.SidePanel {
       &:active {
         background: #{"mix(@accent, @background, 0.12)"};
       }
+      &:disabled {
+        background: #{"alpha(@foreground, 0.08)"};
+        color: #{"@foreground"};
+      }
+    }
+    &.close-button,
+    &.back-button {
+      padding: 3px;
+      border-radius: 50%;
+      background: transparent;
+      color: #{"alpha(@foreground, 0.6)"};
+      &:hover {
+        background: #{"alpha(@foreground, 0.12)"};
+        color: #{"@foreground"};
+      }
+    }
+    &.back-button {
+      // Lines the arrow itself up with the edge of the controls below.
+      margin-left: -7px;
     }
     &.destructive {
       background: #{"alpha(@urgent, 0.2)"};
@@ -614,201 +633,74 @@ window.SidePanel {
     padding: 13px 4px;
     font-size: 11px;
   }
-  .schedule-editor {
+  .shutdown-editor {
+    padding: 10px 12px 12px;
+    border-radius: 12px;
+    background: #{"alpha(@foreground, 0.05)"};
+
+    // The values read as text until the pointer or the keyboard reaches them.
     entry {
       min-width: 0;
       min-height: 0;
-      padding: 0;
       border: none;
-      border-radius: 0;
+      border-radius: 8px;
       background: transparent;
-      box-shadow: none;
       outline: none;
-      color: #{"@foreground"};
       caret-color: #{"@accent"};
       font-feature-settings: "tnum";
-      transition: color 120ms ease;
-
-      &:hover,
-      &:focus-within {
-        color: #{"@accent"};
-      }
-
-      selection {
-        color: #{"@accent"};
-        background: #{"alpha(@accent, 0.14)"};
-      }
-    }
-
-    .schedule-control {
-      border: 1px solid #{"alpha(@accent, 0.3)"};
-      border-radius: 24px;
-      background: #{"alpha(@accent, 0.11)"};
       transition: background-color 120ms ease;
 
-      &.duration-control {
-        min-height: 176px;
+      &:hover {
+        background: #{"alpha(@foreground, 0.08)"};
       }
-      &.time-control {
-        min-height: 140px;
+      &:focus-within {
+        background: #{"alpha(@foreground, 0.1)"};
       }
-      &.focused {
-        background: #{"alpha(@accent, 0.15)"};
+      selection {
+        color: inherit;
+        background: #{"alpha(@foreground, 0.16)"};
       }
-      entry {
-        color: #{"@accent"};
-      }
-      .schedule-adjustments {
-        min-width: 54px;
-
-        &.left {
-          border-right: 1px solid #{"alpha(@accent, 0.3)"};
-          button:first-child {
-            border-top-left-radius: 23px;
-          }
-          button:last-child {
-            border-bottom-left-radius: 23px;
-          }
-        }
-        &.right {
-          border-left: 1px solid #{"alpha(@accent, 0.3)"};
-          button:first-child {
-            border-top-right-radius: 23px;
-          }
-          button:last-child {
-            border-bottom-right-radius: 23px;
-          }
-        }
-        button {
-          min-width: 0;
-          min-height: 44px;
-          padding: 0;
-          border-radius: 0;
-          background: transparent;
-
-          + button {
-            border-top: 1px solid #{"alpha(@accent, 0.3)"};
-          }
-          &:hover {
-            background: #{"alpha(@accent, 0.1)"};
-            color: #{"@accent"};
-          }
-          &:active {
-            background: #{"alpha(@accent, 0.18)"};
-          }
-        }
-      }
-    }
-    .schedule-center {
-      padding: 16px 8px;
-    }
-    .shutdown-minutes {
-      font-size: 64px;
-      font-weight: 500;
     }
     .shutdown-time {
-      font-size: 50px;
+      margin: -4px 0;
+      padding: 0 6px;
+      font-size: 52px;
       font-weight: 500;
     }
-    .shutdown-date {
+    .shutdown-remaining {
+      font-size: 13px;
+      color: #{"alpha(@foreground, 0.75)"};
+    }
+    .shutdown-duration {
+      padding: 1px 6px;
       font-size: 13px;
     }
-    .schedule-caption {
-      color: #{"alpha(@foreground, 0.55)"};
+    .shift-button {
+      min-width: 44px;
+      min-height: 26px;
+    }
+    .choice {
+      padding: 6px 2px;
+      border-radius: 8px;
       font-size: 12px;
     }
-    .schedule-date {
-      color: #{"alpha(@foreground, 0.5)"};
-
-      button {
-        padding: 6px 8px;
-        font-size: 12px;
-      }
-      .date-choice.selected {
-        background: #{"alpha(@accent, 0.14)"};
-        color: #{"@accent"};
-        &:hover {
-          background: #{"alpha(@accent, 0.22)"};
-        }
-      }
-    }
-    .schedule-modes {
-      padding: 3px;
-      border-radius: 10px;
-      background: #{"alpha(@foreground, 0.06)"};
-
-      button {
-        padding: 8px;
-        border-radius: 8px;
-        background: transparent;
-        color: #{"alpha(@foreground, 0.7)"};
-        &:hover {
-          background: #{"alpha(@foreground, 0.08)"};
-          color: #{"@foreground"};
-        }
-        &:checked {
-          background: #{"@accent"};
-          color: #{"@background"};
-          font-weight: 600;
-          &:hover {
-            background: #{"mix(@accent, @foreground, 0.12)"};
-          }
-          &:active {
-            background: #{"mix(@accent, @background, 0.12)"};
-          }
-        }
-        &:active {
-          background: #{"alpha(@accent, 0.28)"};
-        }
-      }
-    }
-    .schedule-presets {
-      margin-top: 12px;
-
-      button {
-        min-height: 30px;
-        padding: 0 4px;
-        border-radius: 8px;
-        background: #{"alpha(@accent, 0.06)"};
-        color: #{"alpha(@foreground, 0.6)"};
-        font-size: 12px;
-
-        &:hover {
-          background: #{"alpha(@accent, 0.12)"};
-          color: #{"@accent"};
-        }
-      }
-    }
-    .duration-preset.selected {
-      background: #{"alpha(@accent, 0.14)"};
-      color: #{"@accent"};
+    .choice.selected,
+    .shutdown-date.selected {
+      background: #{"alpha(@accent, 0.28)"};
+      font-weight: 600;
       &:hover {
-        background: #{"alpha(@accent, 0.22)"};
+        background: #{"alpha(@accent, 0.36)"};
       }
     }
-    .duration-step {
-      color: #{"alpha(@foreground, 0.6)"};
-      font-size: 14px;
+    // Sits in the row of day buttons and looks like one of them.
+    .shutdown-date {
+      padding: 6px 2px;
+      background: #{"alpha(@foreground, 0.06)"};
+      font-size: 12px;
+      text > placeholder {
+        color: inherit;
+        opacity: 1;
+      }
     }
-    .duration-jump {
-      font-size: 18px;
-    }
-    .schedule-submit {
-      padding: 12px;
-    }
-    .schedule-hint {
-      font-size: 11px;
-    }
-  }
-  .shutdown-status {
-    padding: 12px;
-    border-radius: 10px;
-    background: #{"alpha(@accent, 0.08)"};
-  }
-  .schedule-countdown {
-    color: #{"@accent"};
-    font-size: 18px;
-    font-weight: 600;
-    font-feature-settings: "tnum";
   }
 }
