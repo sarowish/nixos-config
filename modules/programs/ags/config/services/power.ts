@@ -124,7 +124,9 @@ export function createPower() {
       return perform(async () => {
         if (!Number.isSafeInteger(when * 1000) || when <= Date.now())
           throw new Error("Choose a future shutdown time.")
-        await call("ScheduleShutdown", new GLib.Variant("(st)", ["poweroff", when * 1000]))
+        // Another program may have scheduled a restart; a new time must not turn it into a shutdown.
+        const type = schedule.peek()?.type ?? "poweroff"
+        await call("ScheduleShutdown", new GLib.Variant("(st)", [type, when * 1000]))
         await refresh()
       })
     },

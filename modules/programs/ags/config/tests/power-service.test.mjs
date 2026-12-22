@@ -129,6 +129,15 @@ test("scheduling uses logind's microsecond timestamp and reads back authoritativ
   assert.deepEqual(power.schedule(), { type: "poweroff", when })
 })
 
+test("changing the time of a restart scheduled elsewhere keeps it a restart", async () => {
+  fixture.cached = ["reboot", 1795437000000000]
+  const power = createPower()
+  await turn()
+  const when = Date.now() + 60_000
+  void power.scheduleShutdown(when)
+  assert.deepEqual(fixture.requests[0].parameters.deep_unpack(), ["reboot", when * 1000])
+})
+
 test("a denied cancellation retains the schedule and releases the busy state", async () => {
   fixture.cached = ["poweroff", 1795437000000000]
   const power = createPower()
