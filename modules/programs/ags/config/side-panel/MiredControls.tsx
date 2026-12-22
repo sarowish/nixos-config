@@ -199,7 +199,7 @@ export function createMiredControls(mired: ReturnType<typeof createMired>) {
     <box
       class={createComputed(
         () =>
-          `panel-card mired-card${!filterActive() ? " mired-off" : ""}${!mired.state().available ? " mired-unavailable" : ""}${validation() ? " mired-invalid" : ""}`,
+          `mired-card${!filterActive() ? " mired-off" : ""}${!mired.state().available ? " mired-unavailable" : ""}${validation() ? " mired-invalid" : ""}`,
       )}
       orientation={Gtk.Orientation.VERTICAL}
       spacing={14}

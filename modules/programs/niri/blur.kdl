@@ -23,7 +23,7 @@ layer-rule {
 }
 
 layer-rule {
-    match namespace="^ags-(launcher|calendar|world-clocks|player|volume-(osd-)?(track|sink)|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
+    match namespace="^ags-(side-panel|launcher|calendar|world-clocks|player|volume-(osd-)?(track|sink)|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
     geometry-corner-radius 20
     shadow {
         on
@@ -61,22 +61,6 @@ layer-rule {
 layer-rule {
     match namespace="^ags-volume-(osd-)?sink$"
     geometry-corner-radius 12
-}
-
-layer-rule {
-    match namespace="^ags-side-panel$"
-    geometry-corner-radius 0
-    shadow {
-        on
-        softness 18
-        spread 0
-        offset x=-4 y=0
-        color "#0000004d"
-    }
-    background-effect {
-        blur true
-        xray false
-    }
 }
 
 window-rule {

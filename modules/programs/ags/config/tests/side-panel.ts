@@ -20,6 +20,9 @@ import style from "../style.scss"
 import { notificationFixture } from "./notification-fixture"
 import { createNotificationPopups } from "../notifications/NotificationPopups"
 
+// The space around the panel. The test session has no bar for it to sit above.
+const gap = 8
+
 const wait = (ms: number) => new Promise<void>((resolve) => timeout(ms, resolve))
 function check(value: unknown, message: string) {
   if (!value) throw new Error(message)
@@ -167,7 +170,7 @@ app.start({
           refresh: async () => {
             weatherRefreshes++
             const window = app.get_window("panel") as Astal.Window
-            refreshedWhileSliding ||= window.margin_right !== 0
+            refreshedWhileSliding ||= window.margin_right !== gap
             updateUpdatedAt(Date.now())
           },
           search: async (query) => {
@@ -277,22 +280,45 @@ app.start({
       const popupWindow = app.get_window("notification-popups") as Astal.Window
       // Cursor snapshots need the output that actually receives keyboard focus.
       let activeMonitor: Gdk.Monitor | undefined
-      for (const monitor of app.get_monitors()) {
-        panel.toggle(monitor)
+      // Every height the window has while something opens it.
+      async function openingHeights(open: () => void) {
+        const heights = new Set<number>()
+        const tick = window.add_tick_callback(() => {
+          if (window.get_height() > 0) heights.add(window.get_height())
+          return true
+        })
+        open()
         await wait(350)
+        window.remove_tick_callback(tick)
+        return [...heights]
+      }
+      // PipeWire lists its outputs shortly after the start, which changes the height of the controls.
+      for (let tries = 0; tries < 20 && !Wp.get_default()!.audio.speakers?.length; tries++)
+        await wait(50)
+      for (const monitor of app.get_monitors()) {
+        const heights = await openingHeights(() => panel.toggle(monitor))
+        check(
+          heights.length === 1,
+          `The panel must slide in at its final height, not grow into it: ${heights}`,
+        )
         check(
           window.visible && panel.monitor.peek() === monitor,
           "Panel did not open on the requested monitor",
         )
+        const maximumHeight = monitor.get_geometry().height - gap * 2
         check(
-          window.get_height() === monitor.get_geometry().height,
-          "Panel does not span the full monitor height",
+          window.get_height() <= maximumHeight,
+          `Panel overflowed the screen: ${window.get_height()}/${maximumHeight}`,
         )
+        check(window.get_focus() === null, "Opening the panel must not highlight a control")
         check(
           window.get_width() <= 440,
           `Panel overflowed its intended width: ${window.get_width()}`,
         )
-        check(window.margin_right === 0, "Panel did not finish sliding in")
+        check(
+          window.margin_right === gap && window.margin_bottom === gap,
+          "The open panel must float beside the screen edge",
+        )
         const historyGroup = widgets(window).find(
           (widget) =>
             widget.has_css_class("notification-group") &&
@@ -333,12 +359,17 @@ app.start({
           timeBounds.get_x() + timeBounds.get_width() <= firstCard.get_width(),
           "Timestamps must remain inside their card",
         )
-        const preview = widgets(window).find((widget) =>
-          widget.has_css_class("notification-preview"),
+        const page = widgets(window).find((widget) =>
+          widget.has_css_class("control-page"),
+        ) as Gtk.ScrolledWindow
+        const list = widgets(page).find((widget) =>
+          widget.has_css_class("notification-scroller"),
         ) as Gtk.ScrolledWindow
         check(
-          preview.vadjustment.upper > preview.vadjustment.page_size,
-          "Long app groups must scroll within the available height",
+          page.vadjustment.upper <= page.vadjustment.page_size &&
+            (window.get_height() < maximumHeight ||
+              list.vadjustment.upper > list.vadjustment.page_size),
+          "A long notification list must scroll before the rest of the panel does",
         )
         const section = widgets(window).find((widget) =>
           widget.has_css_class("notification-section"),
@@ -358,17 +389,7 @@ app.start({
           totalBounds.get_x() - sectionTitleBounds.get_x() - sectionTitleBounds.get_width()
         check(
           total.visible && total.label === "11" && countGap >= 0 && countGap <= 12,
-          "The notification total must appear beside the title within the clickable header",
-        )
-        const powerSection = widgets(window).find((widget) =>
-          widget.has_css_class("power-section"),
-        )!
-        const [, sectionBounds] = section.compute_bounds(window)
-        const [, powerBounds] = powerSection.compute_bounds(window)
-        const gap = powerBounds.get_y() - sectionBounds.get_y() - sectionBounds.get_height()
-        check(
-          gap >= 0 && gap <= 24,
-          `History must extend to the power footer without overlapping it: gap=${gap}, preview=${preview.get_height()}, monitor=${monitor.get_geometry().height}`,
+          "The notification total must appear beside the section title",
         )
         const groupToggle = widgets(historyGroup).find(
           (widget) =>
@@ -439,10 +460,10 @@ app.start({
         if (popupWindow.gdkmonitor === monitor) {
           const popupRect = notificationPopups.bounds.peek()
           check(
-            popupWindow.margin_right === window.get_width() &&
+            popupWindow.margin_right === window.get_width() + gap &&
               popupRect !== null &&
               monitor.get_geometry().width - (popupRect.x + popupRect.width) ===
-                window.get_width() + 12,
+                window.get_width() + gap + 12,
             "An existing popup must move beside the panel",
           )
         }
@@ -558,72 +579,34 @@ app.start({
         "Stale weather should refresh once after the panel finishes sliding in",
       )
       check(window.get_width() <= 440, "Loaded weather or schedule stretched the panel")
-      const notificationSection = widgets(window).find((widget) =>
-        widget.has_css_class("notification-section"),
-      )!
       const dndSwitches = widgets(window).filter(
         (widget): widget is Gtk.Switch =>
           widget instanceof Gtk.Switch && widget.has_css_class("notification-dnd-switch"),
       )
-      check(dndSwitches.length === 2, "Each notification view must offer a native DND switch")
+      check(dndSwitches.length === 1, "The notification section must offer a native DND switch")
       dndSwitches[0].active = true
-      check(
-        fixture.notifications.dnd.peek() && dndSwitches.every((toggle) => toggle.active),
-        "Changing the DND switch must update the service and the other view",
-      )
+      check(fixture.notifications.dnd.peek(), "Changing the DND switch must update the service")
       fixture.notifications.toggleDnd()
       check(
-        !fixture.notifications.dnd.peek() && dndSwitches.every((toggle) => !toggle.active),
-        "External DND changes must update both switches without toggling the service again",
+        !fixture.notifications.dnd.peek() && !dndSwitches[0].active,
+        "External DND changes must update the switch without toggling the service again",
       )
-      const expandNotifications = widgets(notificationSection).find(
-        (widget) => widget instanceof Gtk.Button && widget.tooltip_text === "Open notifications",
-      ) as Gtk.Button
-      expandNotifications.emit("clicked")
+      const arrive = (id: number, critical: boolean) =>
+        fixture.state.receive(
+          { ...fixture.notifications.snapshot.peek().history[0], id, critical },
+          0,
+        )
+      const poppedUp = (id: number) =>
+        fixture.notifications.snapshot.peek().popups.some((entry) => entry.id === id)
+      arrive(20, false)
+      arrive(21, true)
+      check(
+        !poppedUp(20) && poppedUp(21),
+        "While the controls list notifications, only critical ones may also pop up",
+      )
+      fixture.notifications.dismiss(20)
+      fixture.notifications.dismiss(21)
       await wait(300)
-      const notificationPage = widgets(window).find((widget) =>
-        widget.has_css_class("notification-page"),
-      )!
-      check(notificationPage.get_mapped(), "Expanding notifications should open the dedicated page")
-      check(
-        !widgets(window).some(
-          (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
-        ),
-        "The notification page must replace the power controls too",
-      )
-      const [pagePlaced, pageBounds] = notificationPage.compute_bounds(window)
-      check(
-        pagePlaced && pageBounds.get_y() + pageBounds.get_height() >= window.get_height() - 1,
-        "The notification page must extend to the bottom of the side panel",
-      )
-      const backToControls = widgets(notificationPage).find(
-        (widget) => widget instanceof Gtk.Button && widget.tooltip_text === "Back to controls",
-      ) as Gtk.Button
-      backToControls.emit("clicked")
-      await wait(300)
-      check(
-        notificationSection.get_mapped() &&
-          widgets(window).some(
-            (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
-          ),
-        "Returning to controls must restore notifications and power controls",
-      )
-      expandNotifications.emit("clicked")
-      await wait(300)
-      panel.close(true)
-      panel.toggle(monitor)
-      await wait(300)
-      check(!notificationPage.get_mapped(), "Reopening the panel must return to combined controls")
-      check(
-        notificationSection.get_mapped(),
-        "The combined view must restore the notification section",
-      )
-      check(
-        widgets(window).some(
-          (widget) => widget.has_css_class("power-section") && widget.get_mapped(),
-        ),
-        "Reopening the combined view must restore the power controls",
-      )
       const all = widgets(window)
       const summary = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-summary"),
@@ -633,17 +616,22 @@ app.start({
       const back = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-back"),
       ) as Gtk.Button
+      const controlsHeight = window.get_height()
       summary.emit("clicked")
-      await wait(350)
+      await wait(500)
       check(
         weatherPage.get_mapped() && !controls.get_mapped(),
         "Weather should replace the entire control page",
       )
-      const panelWidth = Math.min(400, monitor.get_geometry().width)
+      const screen = monitor.get_geometry()
+      const panelWidth = Math.min(400, screen.width - gap * 2)
       check(
-        window.get_width() === panelWidth && window.get_height() === monitor.get_geometry().height,
-        `The weather page should retain the panel dimensions: ${window.get_width()}`,
+        window.get_width() === panelWidth && window.get_height() === screen.height - gap * 2,
+        `The weather page should use the full height: ${window.get_width()}x${window.get_height()}`,
       )
+      arrive(22, false)
+      check(poppedUp(22), "Notifications must pop up while the weather page hides their list")
+      fixture.notifications.dismiss(22)
       const card = (name: string) => all.find((widget) => widget.has_css_class(name))!
       const hourlyCard = card("hourly-trend-card"),
         dailyCard = card("daily-trend-card")
@@ -854,6 +842,11 @@ app.start({
         controls.get_mapped() && !weatherPage.get_mapped(),
         "Back should restore the whole control page",
       )
+      await wait(200)
+      check(
+        window.get_height() === controlsHeight,
+        `The panel must shrink back to its controls: ${window.get_height()}/${controlsHeight}`,
+      )
       check(
         window.get_focus() === summary,
         "Back should return keyboard focus to the weather summary",
@@ -980,7 +973,7 @@ app.start({
       reschedule.emit("clicked")
       await wait(250)
       check(
-        window.get_height() === monitor.get_geometry().height,
+        window.get_height() <= screen.height - gap * 2,
         "Expanded scheduling overflowed the monitor",
       )
       check(
@@ -1257,21 +1250,20 @@ app.start({
           widget instanceof Gtk.Button && widget.label === "Clear all",
       )
       check(
-        clearButtons.length === 2 && clearButtons.every((button) => button.sensitive),
-        "Both notification views must allow clearing retained history",
+        clearButtons.length === 1 && clearButtons[0].sensitive,
+        "The notification section must allow clearing retained history",
       )
       const retained = fixture.notifications.snapshot.peek().history[0]
       clearButtons[0].emit("clicked")
       check(
         fixture.notifications.snapshot.peek().history.length === 0 &&
           totals.every((total) => !total.visible) &&
-          clearButtons.every((button) => !button.sensitive),
-        "Clearing the last entry must hide zero totals and disable Clear all in both views",
+          !clearButtons[0].sensitive,
+        "Clearing the last entry must hide the zero total and disable Clear all",
       )
       fixture.state.receive({ ...retained, id: 12, critical: false }, 0)
       check(
-        totals.every((total) => total.visible && total.label === "1") &&
-          clearButtons.every((button) => button.sensitive),
+        totals.every((total) => total.visible && total.label === "1") && clearButtons[0].sensitive,
         "New history must restore the total and enable Clear all after the empty state",
       )
       const wallpaper = all.find(
@@ -1293,8 +1285,8 @@ app.start({
         widget.has_css_class("mired-status"),
       ) as Gtk.Label
       check(
-        Boolean(miredCard && audioCard && miredCard.get_next_sibling() === audioCard),
-        "Mired card must sit directly above the Sound card",
+        Boolean(miredCard && audioCard && audioCard.get_next_sibling() === miredCard),
+        "The colour temperature must sit directly below the sound controls",
       )
       check(
         !miredToggle.sensitive &&
@@ -1434,8 +1426,11 @@ app.start({
       panel.toggleWeather(monitor)
       await wait(300)
       check(!window.visible, "Repeating the weather shortcut on the weather page should close it")
-      panel.toggle(monitor)
-      await wait(300)
+      const heights = await openingHeights(() => panel.toggle(monitor))
+      check(
+        heights.length === 1 && heights[0] < window.gdkmonitor.get_geometry().height - gap * 2,
+        `The controls must not open at the height of the weather page: ${heights}`,
+      )
       panel.toggleWeather(monitor)
       await wait(300)
       check(

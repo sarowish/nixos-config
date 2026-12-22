@@ -27,8 +27,7 @@ export default function AudioControls() {
   return (
     <box
       class={createComputed(
-        () =>
-          `panel-card audio-card${mute() ? " muted-audio" : ""}${volume() > 1 ? " boosted-audio" : ""}`,
+        () => `audio-card${mute() ? " muted-audio" : ""}${volume() > 1 ? " boosted-audio" : ""}`,
       )}
       orientation={Gtk.Orientation.VERTICAL}
       spacing={14}

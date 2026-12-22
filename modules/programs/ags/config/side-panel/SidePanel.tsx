@@ -8,15 +8,22 @@ import type { createWeather } from "../services/weather"
 import type { createMired } from "../services/mired"
 import type { createVolumeOsd } from "../services/volume-osd"
 import { registerOverlay } from "../widgets/overlays"
+import { AnimatedHeight } from "./AnimatedHeight"
 import WeatherCard from "./WeatherCard"
 import WeatherPage from "./WeatherPage"
 import AudioControls from "./AudioControls"
 import { createMiredControls } from "./MiredControls"
 import PowerControls from "./PowerControls"
 import type { Notifications } from "../services/notifications"
-import { NotificationPage, NotificationSection } from "../notifications/NotificationHistory"
+import { NotificationSection } from "../notifications/NotificationHistory"
 import Cairo from "cairo"
 import type { PopupBounds } from "../notifications/NotificationPopups"
+
+// The space between the panel and the screen edge, the bar and the top of the screen.
+const gap = 8
+// The border width of .panel-content.
+const border = 5
+const maximumWidth = 400
 
 export function createSidePanel({
   power,
@@ -42,7 +49,7 @@ export function createSidePanel({
   const [monitor, setMonitor] = createState<Gdk.Monitor | null>(null)
   const open = monitor((value) => value !== null)
   const [now, setNow] = createState(Date.now())
-  const [page, setPage] = createState<"controls" | "notifications" | "weather">("controls")
+  const [page, setPage] = createState<"controls" | "weather">("controls")
   const weatherActive = createComputed(() => open() && page() === "weather")
   const miredControls = createMiredControls(mired)
   let progress = 0
@@ -51,7 +58,7 @@ export function createSidePanel({
   let started = 0
   let tick: number | undefined
   let weatherRefresh: number | undefined
-  let width = 400
+  let width = maximumWidth
 
   const backdrop = new Astal.Window({
     name: "panel-backdrop",
@@ -99,67 +106,40 @@ export function createSidePanel({
     updateBackdropInput()
   })
 
-  const closeButton = (
-    <button class="icon-button" tooltipText="Close panel (Escape)" onClicked={() => close()}>
-      <image iconName="window-close-symbolic" pixelSize={18} />
-    </button>
-  ) as Gtk.Button
-  const powerScroll = (
-    <scrolledwindow hscrollbarPolicy={Gtk.PolicyType.NEVER} propagateNaturalHeight>
-      <PowerControls power={power} now={now} open={open} onClose={close} />
-    </scrolledwindow>
-  ) as Gtk.ScrolledWindow
   const summary = (
     <WeatherCard weather={weather} now={now} onOpen={() => setPage("weather")} />
   ) as Gtk.Button
+  // The bottom alignment keeps the rows in place while the panel is still taller than they are.
   const controls = (
-    <box class="control-page" orientation={Gtk.Orientation.VERTICAL} vexpand>
-      <box class="panel-header" spacing={12}>
-        <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={3}>
-          <label class="panel-title" xalign={0} label="Control center" />
-          <label
-            class="muted"
-            xalign={0}
-            label={now(
-              (value) =>
-                GLib.DateTime.new_from_unix_local(Math.floor(value / 1000)).format("%A, %e %B") ??
-                "",
-            )}
-          />
-        </box>
-        {closeButton}
+    <scrolledwindow
+      class="control-page"
+      hscrollbarPolicy={Gtk.PolicyType.NEVER}
+      propagateNaturalHeight
+      valign={Gtk.Align.END}
+    >
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={16}>
+        {summary}
+        <NotificationSection notifications={notifications} />
+        <AudioControls />
+        {miredControls.widget}
+        <button
+          class="wallpaper-shortcut"
+          onClicked={() => {
+            const output = monitor.peek()
+            close()
+            if (output) openWallpapers(output)
+          }}
+        >
+          <box spacing={12}>
+            <image iconName="preferences-desktop-wallpaper-symbolic" pixelSize={18} />
+            <label class="section-title" xalign={0} hexpand label="Wallpapers" />
+            <image class="row-arrow" iconName="go-next-symbolic" pixelSize={14} />
+          </box>
+        </button>
+        <PowerControls power={power} now={now} open={open} onClose={close} />
       </box>
-      <scrolledwindow class="panel-main" vexpand hscrollbarPolicy={Gtk.PolicyType.NEVER}>
-        <box orientation={Gtk.Orientation.VERTICAL} spacing={16} vexpand>
-          {summary}
-          <button
-            class="wallpaper-shortcut"
-            onClicked={() => {
-              const output = monitor.peek()
-              close()
-              if (output) openWallpapers(output)
-            }}
-          >
-            <box spacing={12}>
-              <image iconName="preferences-desktop-wallpaper-symbolic" pixelSize={24} />
-              <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={3}>
-                <label class="section-title" xalign={0} label="Wallpapers" />
-                <label class="muted" xalign={0} label="Choose a background & accent" />
-              </box>
-              <image iconName="go-next-symbolic" pixelSize={16} />
-            </box>
-          </button>
-          {miredControls.widget}
-          <AudioControls />
-          <NotificationSection
-            notifications={notifications}
-            onExpand={() => setPage("notifications")}
-          />
-        </box>
-      </scrolledwindow>
-      {powerScroll}
-    </box>
-  ) as Gtk.Box
+    </scrolledwindow>
+  ) as Gtk.ScrolledWindow
   const pages = new Gtk.Stack({
     hexpand: true,
     vexpand: true,
@@ -169,14 +149,6 @@ export function createSidePanel({
     transition_duration: 220,
   })
   pages.add_named(controls, "controls")
-  pages.add_named(
-    NotificationPage({
-      notifications,
-      onBack: () => setPage("controls"),
-      onClose: () => close(),
-    }) as Gtk.Widget,
-    "notifications",
-  )
   const weatherPage = (
     <WeatherPage
       weather={weather}
@@ -186,17 +158,22 @@ export function createSidePanel({
         setPage("controls")
         summary.grab_focus()
       }}
-      onClose={() => close()}
     />
   ) as Gtk.Widget
   pages.add_named(weatherPage, "weather")
   createEffect(() => {
     pages.visible_child_name = page()
-    notifications.setExpanded(open() && page() === "notifications")
+    notifications.setExpanded(open() && page() === "controls")
   })
+  const height = new AnimatedHeight()
+  height.setup(pages, (value) => window.set_default_size(width, value + border * 2))
   const content = (
-    <box class="panel-content" orientation={Gtk.Orientation.VERTICAL}>
-      {pages}
+    <box
+      class="panel-content"
+      orientation={Gtk.Orientation.VERTICAL}
+      overflow={Gtk.Overflow.HIDDEN}
+    >
+      {height}
     </box>
   ) as Gtk.Box
   const window = new Astal.Window({
@@ -204,8 +181,10 @@ export function createSidePanel({
     namespace: "ags-side-panel",
     css_classes: ["SidePanel"],
     layer: Astal.Layer.OVERLAY,
-    anchor: Astal.WindowAnchor.TOP | Astal.WindowAnchor.BOTTOM | Astal.WindowAnchor.RIGHT,
-    exclusivity: Astal.Exclusivity.IGNORE,
+    anchor: Astal.WindowAnchor.BOTTOM | Astal.WindowAnchor.RIGHT,
+    // Unlike the other popups, this one lets the compositor keep it above the bar.
+    exclusivity: Astal.Exclusivity.NORMAL,
+    margin_bottom: gap,
     keymode: Astal.Keymode.NONE,
     child: content,
   })
@@ -229,6 +208,13 @@ export function createSidePanel({
     weatherRefresh = undefined
   }
 
+  // Slides the panel in from the right edge. One column stays onscreen, because a surface that is
+  // fully outside the output gets no frame callbacks.
+  function slide() {
+    window.margin_right = Math.round(gap - (1 - progress) * (gap + width - 1))
+    onGeometry(window.gdkmonitor, Math.max(0, width + window.margin_right))
+  }
+
   function animate(next: number) {
     cancelWeatherRefresh()
     from = progress
@@ -240,8 +226,7 @@ export function createSidePanel({
       if (!started) started = now
       const elapsed = Math.min(1, (now - started) / 200_000)
       progress = from + (target - from) * (1 - (1 - elapsed) ** 3)
-      window.margin_right = Math.round((1 - progress) * (1 - width))
-      onGeometry(window.gdkmonitor, Math.max(0, width + window.margin_right))
+      slide()
       if (elapsed < 1) return true
       tick = undefined
       if (!target) {
@@ -281,10 +266,7 @@ export function createSidePanel({
     } else animate(0)
   }
 
-  function show(
-    output: Gdk.Monitor,
-    targetPage: "controls" | "notifications" | "weather" = "controls",
-  ) {
+  function show(output: Gdk.Monitor, targetPage: "controls" | "weather" = "controls") {
     dismissOthers()
     const hidden = !window.visible
     if (hidden) pages.transition_type = Gtk.StackTransitionType.NONE
@@ -293,21 +275,23 @@ export function createSidePanel({
     if (hidden) pages.transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT
     window.gdkmonitor = output
     backdrop.gdkmonitor = output
-    const geometry = output.get_geometry()
-    width = Math.min(400, geometry.width)
-    content.width_request = width
-    powerScroll.max_content_height = Math.floor(geometry.height * 0.6)
+    const screen = output.get_geometry()
+    const bar = app.get_window(`bar-${output.connector}`)?.get_height() ?? 0
+    const maximumHeight = screen.height - bar - gap * 2 - border * 2
+    width = Math.min(maximumWidth, screen.width - gap * 2)
+    content.width_request = width - border * 2
+    height.setBounds(width - border * 2, maximumHeight)
+    weatherPage.height_request = maximumHeight
     window.set_default_size(width, 0)
-    window.margin_right = Math.round((1 - progress) * (1 - width))
-    onGeometry(output, Math.max(0, width + window.margin_right))
+    slide()
     content.sensitive = true
     window.keymode = Astal.Keymode.EXCLUSIVE
     setMonitor(output)
     backdrop.present()
     window.present()
-    if (targetPage === "controls") closeButton.grab_focus()
-    else if (targetPage === "weather" && weather.location.peek())
-      weatherPage.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    // GTK focuses the first control when a window opens. Start without a highlight instead, except
+    // in the city search, which is there to be typed in.
+    if (targetPage === "controls" || weather.location.peek()) window.set_focus(null)
     animate(1)
     void power.refresh()
   }
@@ -334,6 +318,7 @@ export function createSidePanel({
     onGeometry(null, 0)
     cancelWeatherRefresh()
     if (tick !== undefined) window.remove_tick_callback(tick)
+    height.teardown()
     window.destroy()
     backdrop.destroy()
   })

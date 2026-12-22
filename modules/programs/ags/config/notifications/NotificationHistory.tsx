@@ -140,7 +140,7 @@ function HistoryGroup({
   )
 }
 
-export function NotificationList({ notifications }: { notifications: Notifications }) {
+function NotificationList({ notifications }: { notifications: Notifications }) {
   const list = new Gtk.Box({
     css_classes: ["notification-list"],
     orientation: Gtk.Orientation.VERTICAL,
@@ -180,83 +180,13 @@ export function NotificationList({ notifications }: { notifications: Notificatio
   )
 }
 
-export function NotificationSection({
-  notifications,
-  onExpand,
-}: {
-  notifications: Notifications
-  onExpand: () => void
-}) {
+export function NotificationSection({ notifications }: { notifications: Notifications }) {
   return (
-    <box
-      class="panel-card notification-section"
-      orientation={Gtk.Orientation.VERTICAL}
-      spacing={12}
-      vexpand
-    >
-      <button class="notification-heading" tooltipText="Open notifications" onClicked={onExpand}>
-        <box spacing={8}>
-          <label class="section-title" xalign={0} label="Notifications" />
-          <HistoryCount notifications={notifications} />
-          <box hexpand />
-          <image class="notification-heading-arrow" iconName="go-next-symbolic" pixelSize={16} />
-        </box>
-      </button>
-      <box class="notification-toolbar" spacing={8}>
-        <DndControl notifications={notifications} />
-        <box hexpand />
-        <button
-          class="notification-clear"
-          label="Clear all"
-          sensitive={notifications.snapshot((value) => value.history.length > 0)}
-          onClicked={() => notifications.clear()}
-        />
-      </box>
-      <box orientation={Gtk.Orientation.VERTICAL} vexpand>
-        {/* Let the inner scroller handle gestures, but stop unhandled edge scrolls
-            before they reach the surrounding control-center scroller. */}
-        <Gtk.EventControllerScroll
-          flags={Gtk.EventControllerScrollFlags.VERTICAL}
-          onScroll={() => true}
-        />
-        <scrolledwindow
-          class="notification-preview notification-scroller"
-          hscrollbarPolicy={Gtk.PolicyType.NEVER}
-          overlayScrolling={false}
-          vexpand
-        >
-          <NotificationList notifications={notifications} />
-        </scrolledwindow>
-      </box>
-    </box>
-  )
-}
-
-export function NotificationPage({
-  notifications,
-  onBack,
-  onClose,
-}: {
-  notifications: Notifications
-  onBack: () => void
-  onClose: () => void
-}) {
-  return (
-    <box class="notification-page" orientation={Gtk.Orientation.VERTICAL} vexpand>
-      <box class="panel-header" spacing={10}>
-        <button class="icon-button" tooltipText="Back to controls" onClicked={onBack}>
-          <image iconName="go-previous-symbolic" pixelSize={18} />
-        </button>
-        <label class="panel-title" xalign={0} label="Notifications" />
+    <box class="notification-section" orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+      <box class="notification-heading" spacing={8}>
+        <label class="section-title" xalign={0} label="Notifications" />
         <HistoryCount notifications={notifications} />
         <box hexpand />
-        <button class="icon-button" tooltipText="Close panel (Escape)" onClicked={onClose}>
-          <image iconName="window-close-symbolic" pixelSize={18} />
-        </button>
-      </box>
-      <box class="notification-page-toolbar notification-toolbar" spacing={8}>
-        <DndControl notifications={notifications} />
-        <box hexpand />
         <button
           class="notification-clear"
           label="Clear all"
@@ -264,15 +194,14 @@ export function NotificationPage({
           onClicked={() => notifications.clear()}
         />
       </box>
+      <DndControl notifications={notifications} />
       <scrolledwindow
         class="notification-scroller"
         hscrollbarPolicy={Gtk.PolicyType.NEVER}
         overlayScrolling={false}
-        vexpand
+        propagateNaturalHeight
       >
-        <box class="notification-page-list" orientation={Gtk.Orientation.VERTICAL}>
-          <NotificationList notifications={notifications} />
-        </box>
+        <NotificationList notifications={notifications} />
       </scrolledwindow>
     </box>
   )

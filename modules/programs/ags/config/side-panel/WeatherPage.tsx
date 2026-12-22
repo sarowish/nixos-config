@@ -36,13 +36,11 @@ export default function WeatherPage({
   now,
   active,
   onBack,
-  onClose,
 }: {
   weather: ReturnType<typeof createWeather>
   now: Accessor<number>
   active: Accessor<boolean>
   onBack: () => void
-  onClose: () => void
 }) {
   registerWeatherIcons()
   const [choosing, setChoosing] = createState(false)
@@ -317,12 +315,12 @@ export default function WeatherPage({
 
   const content = (
     <box class="weather-page-content" orientation={Gtk.Orientation.VERTICAL}>
-      <box class="panel-header weather-header" spacing={8}>
+      <box class="weather-header" spacing={8}>
         <button
           class="icon-button weather-back"
           tooltipText={createComputed(() =>
             !top()
-              ? "Back to Control center"
+              ? "Back to the controls"
               : trail().length === 1
                 ? "Back to the forecast"
                 : "Back to the day",
@@ -382,9 +380,6 @@ export default function WeatherPage({
           onClicked={() => void weather.refresh()}
         >
           <image iconName="view-refresh-symbolic" pixelSize={17} />
-        </button>
-        <button class="icon-button" tooltipText="Close panel (Escape)" onClicked={onClose}>
-          <image iconName="window-close-symbolic" pixelSize={18} />
         </button>
       </box>
       <revealer

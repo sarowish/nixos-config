@@ -8,7 +8,7 @@ import Gsk from "gi://Gsk?version=4.0"
 import { timeout } from "ags/time"
 import { createNotifications } from "../../services/notifications"
 import { createNotificationPopups } from "../../notifications/NotificationPopups"
-import { NotificationPage } from "../../notifications/NotificationHistory"
+import { NotificationSection } from "../../notifications/NotificationHistory"
 
 export const wait = (ms: number) => new Promise<void>((resolve) => timeout(ms, resolve))
 export function check(condition: unknown, message: string) {
@@ -154,11 +154,7 @@ export function createFixture() {
       css_classes: ["SidePanel"],
       keymode: Astal.Keymode.NONE,
       width_request: 400,
-      child: NotificationPage({
-        notifications: service,
-        onBack: () => {},
-        onClose: () => {},
-      }) as Gtk.Widget,
+      child: NotificationSection({ notifications: service }) as Gtk.Widget,
     })
     app.add_window(historyWindow)
     return {
