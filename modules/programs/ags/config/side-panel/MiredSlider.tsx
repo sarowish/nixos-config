@@ -50,20 +50,6 @@ function capsule(cr: Cairo.Context, x: number, y: number, width: number, height:
   cr.closePath()
 }
 
-function drawAxisLabel(
-  cr: Cairo.Context,
-  widget: Gtk.Widget,
-  text: string,
-  x: number,
-  height: number,
-  align: number,
-) {
-  const layout = widget.create_pango_layout(text)
-  const [textWidth, textHeight] = layout.get_pixel_size()
-  cr.moveTo(Math.round(x - textWidth * align), Math.round((height - textHeight) / 2))
-  PangoCairo.show_layout(cr, layout)
-}
-
 export default function MiredSlider({
   temperature,
   active,
@@ -97,7 +83,7 @@ export default function MiredSlider({
     }),
   })
   // GTK supplies magnetic dragging and coarse keyboard stops at neutral white (6500 K).
-  // Its native marker is hidden; the painted notch and axis label below mark it instead.
+  // Its native marker is hidden; the painted notch marks it instead.
   scale.add_mark(neutralPosition, Gtk.PositionType.BOTTOM, null)
   scale.update_property([Gtk.AccessibleProperty.LABEL], ["Colour temperature"])
 
@@ -106,17 +92,7 @@ export default function MiredSlider({
     can_target: false,
     accessible_role: Gtk.AccessibleRole.PRESENTATION,
   })
-  const axis = new Gtk.DrawingArea({
-    css_classes: ["mired-axis"],
-    content_height: 15,
-    hexpand: true,
-    can_target: false,
-    accessible_role: Gtk.AccessibleRole.PRESENTATION,
-  })
-  const redraw = () => {
-    drawing.queue_draw()
-    axis.queue_draw()
-  }
+  const redraw = () => drawing.queue_draw()
 
   let hover = 0
   let from = 0
@@ -152,10 +128,10 @@ export default function MiredSlider({
     )
 
     const notchCenter = positionCenterX(bounds.x, bounds.width, neutralPosition)
-    const notchVisibility = Math.max(
-      0,
-      Math.min(1, (Math.abs(thumbCenter - notchCenter) - thumbWidth / 2) / 6),
-    )
+    // Fades out what the thumb is about to cover.
+    const visibility = (left: number, right: number) =>
+      Math.max(0, Math.min(1, Math.max(left - thumbX - thumbWidth, thumbX - right) / 6))
+    const notchVisibility = visibility(notchCenter, notchCenter)
     if (notchVisibility > 0) {
       const notch: Color = [
         foreground[0],
@@ -168,23 +144,29 @@ export default function MiredSlider({
       cr.fill()
     }
 
+    for (const [text, end] of [
+      ["Warm", 0],
+      ["Cool", 1],
+    ] as const) {
+      const layout = widget.create_pango_layout(text)
+      const [textWidth, textHeight] = layout.get_pixel_size()
+      const x = Math.round(bounds.x + 10 + end * (bounds.width - 20 - textWidth))
+      cr.moveTo(x, Math.round((height - textHeight) / 2))
+      cr.setSourceRGBA(
+        foreground[0],
+        foreground[1],
+        foreground[2],
+        foreground[3] * 0.5 * visibility(x, x + textWidth),
+      )
+      PangoCairo.show_layout(cr, layout)
+    }
+
     const baseFill = active.peek() ? color(widget) : dimmed
     const fill = hover > 0 && active.peek() ? mix(baseFill, foreground, hover * 0.14) : baseFill
 
     capsule(cr, thumbX, y, thumbWidth, trackHeight)
     cr.setSourceRGBA(...fill)
     cr.fill()
-  })
-
-  axis.set_draw_func((widget, cr, width, height) => {
-    const bounds = scale.get_range_rect()
-    const startX = bounds.width > 0 ? bounds.x : 0
-    const span = bounds.width > 0 ? bounds.width : width
-    if (span <= 0) return
-    cr.setSourceRGBA(...color(widget))
-    drawAxisLabel(cr, widget, "Warm", startX, height, 0)
-    drawAxisLabel(cr, widget, "6500 K", positionCenterX(startX, span, neutralPosition), height, 0.5)
-    drawAxisLabel(cr, widget, "Cool", startX + span, height, 1)
   })
 
   function stopAnimation() {
@@ -316,16 +298,10 @@ export default function MiredSlider({
     scale.disconnect(unmapped)
     scale.disconnect(changed)
     drawing.set_draw_func(null)
-    axis.set_draw_func(null)
   })
 
   const overlay = new Gtk.Overlay({ hexpand: true, child: scale })
   overlay.add_overlay(drawing)
 
-  return (
-    <box class="mired-slider-box" orientation={Gtk.Orientation.VERTICAL} spacing={4}>
-      {overlay}
-      {axis}
-    </box>
-  ) as Gtk.Box
+  return overlay
 }

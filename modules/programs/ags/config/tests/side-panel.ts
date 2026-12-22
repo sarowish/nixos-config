@@ -1220,17 +1220,17 @@ app.start({
           (miredToggle.get_child() as Gtk.Image).icon_name === "night-light-symbolic",
         "Mired controls must enable and adopt daemon state when mired connects",
       )
+      const miredHeight = miredCard.get_height()
       miredToggle.emit("clicked")
-      await wait(20)
+      await wait(100)
       check(
         miredCalls.at(-1)?.kind === "applyIdentity" &&
           miredCalls.at(-1)?.value === true &&
           miredCalls.at(-1)?.durationMs === -1 &&
           miredCard.has_css_class("mired-off") &&
           (miredToggle.get_child() as Gtk.Image).icon_name === "night-light-disabled-symbolic" &&
-          miredStatus.visible &&
-          miredStatus.label === "Filter off · Original colours",
-        "Filter toggle must call ApplyIdentity with default transition and show filter-off state",
+          miredCard.get_height() === miredHeight,
+        "Turning the filter off must call ApplyIdentity, show it on the button and keep the height",
       )
       // Keyboard step turns the filter back on with default transition.
       miredScale.emit("change-value", Gtk.ScrollType.STEP_UP, 0)

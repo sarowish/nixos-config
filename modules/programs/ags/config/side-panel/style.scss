@@ -344,17 +344,19 @@ window.SidePanel {
 
   .mired-card {
     .mired-toggle {
-      padding: 9px;
-      border-radius: 12px;
-      background: #{"alpha(@accent, 0.12)"};
+      padding: 8px;
+    }
+    &:not(.mired-off) .mired-toggle {
       color: #{"@accent"};
-
+      background: #{"alpha(@accent, 0.2)"};
       &:hover {
-        background: #{"alpha(@accent, 0.22)"};
+        background: #{"alpha(@accent, 0.28)"};
       }
     }
 
     .mired-readout {
+      // Lines the value up with the right edge of the slider below.
+      margin-right: -7px;
       padding: 2px 6px;
       border-radius: 8px;
       border: 1px solid transparent;
@@ -379,34 +381,26 @@ window.SidePanel {
         background: transparent;
         box-shadow: none;
         outline: none;
-        color: #{"@accent"};
+        color: inherit;
         caret-color: #{"@accent"};
-        font-size: 20px;
+        font-size: 14px;
         font-weight: 500;
         font-feature-settings: "tnum";
 
         selection {
-          color: #{"@accent"};
-          background: #{"alpha(@accent, 0.14)"};
+          color: inherit;
+          background: #{"alpha(@foreground, 0.16)"};
         }
       }
     }
 
     .mired-unit {
-      color: #{"alpha(@accent, 0.85)"};
       font-size: 14px;
       font-weight: 500;
     }
 
-    &.mired-off {
-      .mired-toggle {
-        color: #{"alpha(@foreground, 0.65)"};
-        background: #{"alpha(@foreground, 0.06)"};
-      }
-      .mired-readout entry.mired-value,
-      .mired-unit {
-        color: #{"alpha(@foreground, 0.5)"};
-      }
+    &.mired-off .mired-readout {
+      color: #{"alpha(@foreground, 0.6)"};
     }
 
     &.mired-invalid .mired-readout {
@@ -416,20 +410,11 @@ window.SidePanel {
     &.mired-unavailable .mired-readout:hover {
       background: transparent;
     }
-
-    .mired-status {
-      margin-top: -4px;
-    }
   }
 
   .mired-paint {
     color: #{"@accent"};
-  }
-
-  .mired-axis {
-    color: #{"alpha(@foreground, 0.55)"};
     font-size: 11px;
-    font-feature-settings: "tnum";
   }
 
   .mired-slider {

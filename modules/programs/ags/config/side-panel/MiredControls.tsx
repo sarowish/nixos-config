@@ -57,7 +57,7 @@ export function createMiredControls(mired: ReturnType<typeof createMired>) {
       }}
     >
       <image
-        pixelSize={20}
+        pixelSize={18}
         iconName={filterActive((active) =>
           active ? "night-light-symbolic" : "night-light-disabled-symbolic",
         )}
@@ -191,7 +191,6 @@ export function createMiredControls(mired: ReturnType<typeof createMired>) {
     if (!state.available) return "mired isn't running"
     if (validation()) return validation()
     if (mired.error()) return mired.error()
-    if (state.identity && previewKelvin() === null) return "Filter off · Original colours"
     return ""
   })
 
@@ -202,13 +201,13 @@ export function createMiredControls(mired: ReturnType<typeof createMired>) {
           `mired-card${!filterActive() ? " mired-off" : ""}${!mired.state().available ? " mired-unavailable" : ""}${validation() ? " mired-invalid" : ""}`,
       )}
       orientation={Gtk.Orientation.VERTICAL}
-      spacing={14}
+      spacing={8}
       onUnmap={() => {
         clearPreview()
         restore()
       }}
     >
-      <box spacing={12} sensitive={mired.state((value) => value.available)}>
+      <box spacing={10} sensitive={mired.state((value) => value.available)}>
         {toggle}
         <label class="section-title" xalign={0} hexpand label="Colour temperature" />
         <box class="mired-readout" spacing={3} valign={Gtk.Align.CENTER}>
