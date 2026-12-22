@@ -2,60 +2,150 @@ import { createBinding, createComputed, createEffect, createState, For } from "a
 import { Gtk } from "ags/gtk4"
 import Wp from "gi://AstalWp?version=0.1"
 import Pango from "gi://Pango?version=1.0"
+import { outputIcon } from "./output-icon"
 import VolumeSlider from "./VolumeSlider"
 
-export default function AudioControls() {
+// PipeWire's short name for a device, or its full description when there is no short name or
+// another output has the same one.
+function outputName(output: Wp.Endpoint, outputs: Wp.Endpoint[]) {
+  const nick = output.get_pw_property("node.nick")
+  const shared = outputs.some(
+    (other) => other.id !== output.id && other.get_pw_property("node.nick") === nick,
+  )
+  return (!shared && nick) || output.description || "Audio output"
+}
+
+/** The volume of the current output. Its name opens a list of the other ones above it. */
+export function createAudioControls() {
   const wp = Wp.get_default()!
   const audio = wp.audio
   const speaker = audio.default_speaker
   const volume = createBinding(speaker, "volume")
   const mute = createBinding(speaker, "mute")
   const speakers = createBinding(audio, "speakers")
-  const currentOutputId = createBinding(speaker, "id")
-  const alternativeOutputs = createComputed(() =>
-    [...(speakers() ?? [])]
-      .filter((endpoint) => endpoint.id !== currentOutputId())
-      .sort((a, b) => a.id - b.id),
-  )
-  const available = createComputed(() => (speakers()?.length ?? 0) > 0)
-  const multipleOutputs = createComputed(() => (speakers()?.length ?? 0) > 1)
-  const [choosingOutput, setChoosingOutput] = createState(false)
-  createEffect(() => {
-    if (!multipleOutputs()) setChoosingOutput(false)
+  const currentId = createBinding(speaker, "id")
+  const outputs = createComputed(() => [...(speakers() ?? [])].sort((a, b) => a.id - b.id))
+  const available = outputs((value) => value.length > 0)
+  const multiple = outputs((value) => value.length > 1)
+  const heading = createComputed(() => {
+    const current = outputs().find((output) => output.id === currentId())
+    return current ? outputName(current, outputs()) : "Sound"
   })
 
-  return (
+  const others = createComputed(() => outputs().filter((output) => output.id !== currentId()))
+  const [choosing, setChoosing] = createState(false)
+  createEffect(() => {
+    if (!multiple()) setChoosing(false)
+  })
+  let selector!: Gtk.Button
+  function closeList() {
+    if (!choosing.peek()) return false
+    setChoosing(false)
+    selector.grab_focus()
+    return true
+  }
+
+  const widget = (
     <box
-      class={createComputed(
-        () => `audio-card${mute() ? " muted-audio" : ""}${volume() > 1 ? " boosted-audio" : ""}`,
-      )}
+      class={mute((value) => (value ? "audio-card muted-audio" : "audio-card"))}
       orientation={Gtk.Orientation.VERTICAL}
-      spacing={14}
-      onUnmap={() => setChoosingOutput(false)}
+      spacing={8}
+      onUnmap={() => setChoosing(false)}
     >
-      <box spacing={12} sensitive={available}>
-        <button
-          class="mute-button"
-          tooltipText={mute((value) => (value ? "Unmute" : "Mute"))}
-          onClicked={() => (speaker.mute = !speaker.mute)}
-        >
-          <image
-            pixelSize={20}
-            iconName={createComputed(() =>
-              mute()
-                ? "audio-volume-muted-symbolic"
-                : volume() > 0.66
-                  ? "audio-volume-high-symbolic"
-                  : "audio-volume-low-symbolic",
+      <box
+        class={choosing((value) => (value ? "output-group open" : "output-group"))}
+        orientation={Gtk.Orientation.VERTICAL}
+        sensitive={available}
+      >
+        <box class="output-list" orientation={Gtk.Orientation.VERTICAL} visible={choosing}>
+          <For each={others}>
+            {(output: Wp.Endpoint) => (
+              <button
+                class="output-option"
+                tooltipText={createBinding(output, "description")((value) => value ?? "")}
+                onClicked={() => {
+                  output.is_default = true
+                  closeList()
+                }}
+              >
+                <box spacing={10}>
+                  <image
+                    iconName={createBinding(
+                      output,
+                      "route",
+                    )((route) =>
+                      outputIcon(output.device?.form_factor ?? null, route?.name ?? null),
+                    )}
+                    pixelSize={16}
+                  />
+                  <label
+                    xalign={0}
+                    hexpand
+                    ellipsize={Pango.EllipsizeMode.END}
+                    label={outputs((value) => outputName(output, value))}
+                  />
+                </box>
+              </button>
             )}
+          </For>
+        </box>
+        <box spacing={10}>
+          <button
+            class="mute-button"
+            tooltipText={mute((value) => (value ? "Unmute" : "Mute"))}
+            onClicked={() => (speaker.mute = !speaker.mute)}
+          >
+            <image
+              pixelSize={18}
+              iconName={createComputed(() =>
+                mute()
+                  ? "audio-volume-muted-symbolic"
+                  : volume() > 0.66
+                    ? "audio-volume-high-symbolic"
+                    : "audio-volume-low-symbolic",
+              )}
+            />
+          </button>
+          <label
+            class="section-title"
+            xalign={0}
+            ellipsize={Pango.EllipsizeMode.END}
+            visible={multiple((value) => !value)}
+            label={heading}
           />
-        </button>
-        <label class="section-title" xalign={0} hexpand label="Sound" />
-        <label
-          class="volume-value"
-          xalign={1}
-          label={createComputed(() => (mute() ? "Muted" : `${Math.round(volume() * 100)}%`))}
-        />
+          <button
+            class="output-selector"
+            valign={Gtk.Align.CENTER}
+            tooltipText="Choose audio output"
+            visible={multiple}
+            onClicked={() => closeList() || setChoosing(true)}
+            $={(button: Gtk.Button) => {
+              selector = button
+              createEffect(() =>
+                button.update_state([Gtk.AccessibleState.EXPANDED], [choosing() ? 1 : 0]),
+              )
+            }}
+          >
+            <box spacing={6}>
+              <label
+                class="section-title"
+                xalign={0}
+                ellipsize={Pango.EllipsizeMode.END}
+                label={heading}
+              />
+              <image
+                class="row-arrow"
+                iconName={choosing((value) => (value ? "pan-down-symbolic" : "pan-up-symbolic"))}
+                pixelSize={12}
+              />
+            </box>
+          </button>
+          <box hexpand />
+          <label
+            class="volume-value"
+            label={createComputed(() => (mute() ? "Muted" : `${Math.round(volume() * 100)}%`))}
+          />
+        </box>
       </box>
       <box sensitive={available}>
         <VolumeSlider volume={volume} mute={mute} onChange={(value) => (speaker.volume = value)} />
@@ -66,68 +156,8 @@ export default function AudioControls() {
         visible={available((value) => !value)}
         label="No audio outputs available"
       />
-      <box
-        class={choosingOutput((value) => (value ? "output-picker expanded" : "output-picker"))}
-        orientation={Gtk.Orientation.VERTICAL}
-        visible={available}
-      >
-        <button
-          class="output-selector"
-          sensitive={multipleOutputs}
-          tooltipText={multipleOutputs((value) => (value ? "Choose audio output" : "Audio output"))}
-          onClicked={() => setChoosingOutput(!choosingOutput.peek())}
-        >
-          <box spacing={10}>
-            <image iconName="audio-speakers-symbolic" pixelSize={16} />
-            <label
-              xalign={0}
-              hexpand
-              ellipsize={Pango.EllipsizeMode.END}
-              label={createBinding(speaker, "description")((value) => value ?? "Audio output")}
-            />
-            <image iconName="object-select-symbolic" pixelSize={14} visible={choosingOutput} />
-            <image
-              iconName={choosingOutput((value) =>
-                value ? "pan-up-symbolic" : "pan-down-symbolic",
-              )}
-              pixelSize={12}
-              visible={multipleOutputs}
-            />
-          </box>
-        </button>
-        <revealer
-          revealChild={choosingOutput}
-          transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
-          transitionDuration={160}
-        >
-          <box class="audio-outputs" orientation={Gtk.Orientation.VERTICAL} spacing={2}>
-            <For each={alternativeOutputs}>
-              {(endpoint: Wp.Endpoint) => (
-                <button
-                  class="output-row"
-                  onClicked={() => {
-                    endpoint.is_default = true
-                    setChoosingOutput(false)
-                  }}
-                >
-                  <box spacing={10}>
-                    <image iconName="audio-speakers-symbolic" pixelSize={16} />
-                    <label
-                      xalign={0}
-                      hexpand
-                      ellipsize={Pango.EllipsizeMode.END}
-                      label={createBinding(
-                        endpoint,
-                        "description",
-                      )((value) => value ?? "Audio output")}
-                    />
-                  </box>
-                </button>
-              )}
-            </For>
-          </box>
-        </revealer>
-      </box>
     </box>
-  )
+  ) as Gtk.Box
+
+  return { widget, cancel: closeList }
 }

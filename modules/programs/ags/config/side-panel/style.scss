@@ -480,65 +480,60 @@ window.SidePanel {
     }
   }
 
-  .audio-card {
-    .mute-button {
-      padding: 9px;
-      border-radius: 12px;
-      background: #{"alpha(@accent, 0.12)"};
-      color: #{"@accent"};
-
-      &:hover {
-        background: #{"alpha(@accent, 0.22)"};
-      }
+  .mute-button {
+    padding: 8px;
+  }
+  .audio-card:not(.muted-audio) .mute-button:not(:disabled) {
+    color: #{"@accent"};
+    background: #{"alpha(@accent, 0.2)"};
+    &:hover {
+      background: #{"alpha(@accent, 0.28)"};
     }
-
-    .volume-value {
-      color: #{"@accent"};
-      font-size: 20px;
-      font-weight: 500;
-      font-feature-settings: "tnum";
+  }
+  .volume-value {
+    font-size: 14px;
+    font-weight: 500;
+    font-feature-settings: "tnum";
+  }
+  .muted-audio .volume-value {
+    color: #{"alpha(@foreground, 0.6)"};
+  }
+  .output-group {
+    // The open fill reaches past the rows, so opening the list moves nothing in them.
+    margin: -4px -8px;
+    padding: 4px 8px;
+    border-radius: 14px;
+    transition: background-color 170ms ease;
+    &.open {
+      background: #{"alpha(@foreground, 0.05)"};
     }
-
-    .output-picker {
-      border-radius: 10px;
-      transition: background-color 120ms ease;
-
-      &.expanded {
-        background: #{"alpha(@foreground, 0.035)"};
-
-        .output-selector {
-          border-radius: 10px 10px 0 0;
-          color: #{"@accent"};
-          background: #{"alpha(@accent, 0.08)"};
-        }
-      }
+  }
+  .output-list {
+    margin-bottom: 2px;
+  }
+  button.output-selector {
+    // Keeps the name in line with the headings of the other sections.
+    margin-left: -6px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    background: transparent;
+    &:hover {
+      background: #{"alpha(@foreground, 0.08)"};
     }
-
-    .output-selector {
-      padding: 10px;
-      background: transparent;
-      color: #{"alpha(@foreground, 0.7)"};
-      font-size: 12px;
-
-      &:hover {
-        color: #{"@foreground"};
-      }
-      &:disabled {
-        opacity: 1;
-      }
+  }
+  button.output-option {
+    padding: 0;
+    background: transparent;
+    font-size: 14px;
+    color: #{"alpha(@foreground, 0.8)"};
+    &:hover {
+      background: #{"alpha(@foreground, 0.08)"};
+      color: #{"@foreground"};
     }
-
-    .output-row {
-      padding: 10px;
-      border-radius: 0;
-      background: transparent;
-      font-size: 12px;
-      &:last-child {
-        border-radius: 0 0 10px 10px;
-      }
-      &:hover {
-        background: #{"alpha(@foreground, 0.06)"};
-      }
+    image {
+      // As large as the mute button, so the icons and the names line up with the current output.
+      min-width: 34px;
+      min-height: 34px;
     }
   }
 
@@ -595,22 +590,6 @@ window.SidePanel {
     &:focus-visible trough {
       outline: 2px solid #{"@accent"};
       outline-offset: 3px;
-    }
-  }
-
-  .boosted-audio {
-    .volume-value {
-      color: #{"mix(@accent, @urgent, 0.6)"};
-    }
-  }
-  .muted-audio {
-    .mute-button {
-      color: #{"alpha(@foreground, 0.65)"};
-      background: #{"alpha(@foreground, 0.06)"};
-    }
-    .volume-value {
-      color: #{"alpha(@foreground, 0.5)"};
-      font-size: 16px;
     }
   }
 

@@ -938,25 +938,45 @@ app.start({
         controls.get_mapped() && !weatherPage.get_mapped(),
         "A normal panel opening should always start at Control center",
       )
-      const outputs = all.find((widget) => widget.has_css_class("audio-outputs"))!
-      const outputSelector = all.find(
-        (widget) => widget instanceof Gtk.Button && widget.has_css_class("output-selector"),
+      const outputList = all.find((widget) => widget.has_css_class("output-list"))!
+      const outputSelector = all.find((widget) =>
+        widget.has_css_class("output-selector"),
       ) as Gtk.Button
-      check(!outputs.get_mapped(), "Audio output choices should start collapsed")
-      if (outputSelector.sensitive) {
+      const speakers = Wp.get_default()!.audio.speakers ?? []
+      check(
+        outputSelector.visible === speakers.length > 1,
+        "The output name must open a list only when there is another output to choose",
+      )
+      if (outputSelector.visible) {
+        const fromBottom = (widget: Gtk.Widget) => {
+          const [, bounds] = widget.compute_bounds(window)
+          return window.get_height() - bounds.get_y()
+        }
+        const place = fromBottom(outputSelector)
         outputSelector.emit("clicked")
-        await wait(200)
-        check(outputs.get_mapped(), "Audio output selector did not reveal its choices")
-        const choices = widgets(outputs).filter((widget) => widget instanceof Gtk.Button)
+        await wait(300)
+        const choices = widgets(outputList).filter((widget) => widget instanceof Gtk.Button)
         check(
-          choices.length === (Wp.get_default()!.audio.speakers?.length ?? 0) - 1,
-          "The current output must appear only once, in the always-visible selector row",
+          outputList.get_mapped() && choices.length === speakers.length - 1,
+          "The list must offer every output except the current one, which is the heading",
         )
+        check(
+          fromBottom(outputSelector) === place,
+          "Opening the output list must not move the name away from the pointer",
+        )
+        sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+        await wait(300)
+        check(
+          panel.monitor.peek() !== null && !outputList.get_mapped(),
+          "Escape must close the output list before the panel",
+        )
+        outputSelector.emit("clicked")
+        await wait(300)
         panel.toggle(monitor)
         await wait(250)
         panel.toggle(monitor)
         await wait(250)
-        check(!outputs.get_mapped(), "Audio output choices should collapse when the panel closes")
+        check(!outputList.get_mapped(), "The output list must close with the panel")
       }
       // The countdown to a schedule set elsewhere, 94 minutes and 20 seconds away.
       const tile = (name: string) =>

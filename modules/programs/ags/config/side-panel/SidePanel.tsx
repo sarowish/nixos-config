@@ -11,7 +11,7 @@ import { registerOverlay } from "../widgets/overlays"
 import { AnimatedHeight } from "./AnimatedHeight"
 import WeatherCard from "./WeatherCard"
 import WeatherPage from "./WeatherPage"
-import AudioControls from "./AudioControls"
+import { createAudioControls } from "./AudioControls"
 import { createMiredControls } from "./MiredControls"
 import { createQuickActions } from "./QuickActions"
 import type { Notifications } from "../services/notifications"
@@ -51,6 +51,7 @@ export function createSidePanel({
   const [now, setNow] = createState(Date.now())
   const [page, setPage] = createState<"controls" | "weather">("controls")
   const weatherActive = createComputed(() => open() && page() === "weather")
+  const audioControls = createAudioControls()
   const miredControls = createMiredControls(mired)
   const quickActions = createQuickActions({
     power,
@@ -132,7 +133,7 @@ export function createSidePanel({
       <box orientation={Gtk.Orientation.VERTICAL} spacing={16}>
         {summary}
         <NotificationSection notifications={notifications} />
-        <AudioControls />
+        {audioControls.widget}
         {miredControls.widget}
         {quickActions.widget}
       </box>
@@ -192,7 +193,7 @@ export function createSidePanel({
   })
   keys.connect("key-pressed", (_keys, key) => {
     if (key !== Gdk.KEY_Escape) return false
-    if (miredControls.cancelEdit() || quickActions.cancel()) return true
+    if (miredControls.cancelEdit() || audioControls.cancel() || quickActions.cancel()) return true
     close()
     return true
   })
