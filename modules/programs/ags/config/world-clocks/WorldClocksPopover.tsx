@@ -1,9 +1,9 @@
-import { createBinding, createEffect, createMemo, onCleanup, type Accessor } from "ags"
+import { createEffect, createMemo, onCleanup, type Accessor } from "ags"
 import { Gtk } from "ags/gtk4"
 import GLib from "gi://GLib?version=2.0"
 import type { createWorldClocks } from "../services/world-clocks"
-import { matchesZone, zoneName } from "../services/world-clocks-state"
 import PopupWindow, { above, barBounds } from "../widgets/PopupWindow"
+import { ClockPicker } from "./ClockPicker"
 import { ClockTiles, LocalClock } from "./ClockTiles"
 import { tileGap } from "./TileLayout"
 
@@ -11,11 +11,6 @@ type WorldClocks = ReturnType<typeof createWorldClocks>
 
 // The space that the popup keeps from the bar and from the top of the screen.
 const screenGap = 8
-
-function clockDetail(time: GLib.DateTime, detail: string) {
-  const offset = time.format("UTC%:z") ?? ""
-  return detail ? `${offset} · ${detail}` : offset
-}
 
 export default function WorldClocksPopover({
   anchor,
@@ -38,96 +33,19 @@ export default function WorldClocksPopover({
     minute()
     return now.peek()
   })
-  const stack = new Gtk.Stack({ hhomogeneous: true, vhomogeneous: false })
-  const search = new Gtk.SearchEntry({
-    placeholder_text: "Search cities or time zones",
-    hexpand: true,
-    search_delay: 0,
-  })
-  const filter = new Gtk.CustomFilter()
-  filter.set_filter_func((item) => {
-    const id = (item as Gtk.StringObject).string
-    return !clocks.saved.peek().includes(id) && matchesZone(id, search.text)
-  })
-  const results = new Gtk.FilterListModel({
-    model: Gtk.StringList.new(clocks.catalog.map((zone) => zone.id)),
-    filter,
-  })
-  const factory = new Gtk.SignalListItemFactory()
-  const boundRows = new Map<Gtk.ListItem, () => void>()
-  const setup = factory.connect("setup", (_factory, object) => {
-    const item = object as Gtk.ListItem
-    const labels = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true })
-    labels.append(new Gtk.Label({ css_classes: ["clock-name"], xalign: 0 }))
-    labels.append(new Gtk.Label({ css_classes: ["clock-detail"], xalign: 0 }))
-    const row = new Gtk.Box({ spacing: 12 })
-    row.append(labels)
-    row.append(
-      new Gtk.Image({ icon_name: "list-add-symbolic", pixel_size: 14, css_classes: ["add-icon"] }),
-    )
-    item.child = row
-  })
-  const bind = factory.connect("bind", (_factory, object) => {
-    const item = object as Gtk.ListItem
-    const zone = zoneName((item.item as Gtk.StringObject).string)
-    const labels = item.child!.get_first_child()!
-    const city = labels.get_first_child() as Gtk.Label
-    const region = labels.get_last_child() as Gtk.Label
-    city.label = zone.city
-    const timezone = GLib.TimeZone.new_identifier(zone.id)
-    const update = () => {
-      region.label = clockDetail(current.peek().to_timezone(timezone)!, zone.region)
-    }
-    boundRows.set(item, update)
-    update()
-    item.child!.tooltip_text = `Add ${zone.city}`
-  })
-  const unbind = factory.connect("unbind", (_factory, object) => {
-    boundRows.delete(object as Gtk.ListItem)
-  })
-  createEffect(() => {
-    current()
-    for (const update of boundRows.values()) update()
-  })
-  function add(position: number) {
-    const item = results.get_item(position) as Gtk.StringObject | null
-    if (item && clocks.add(item.string)) stack.visible_child_name = "clocks"
+  const stack = new Gtk.Stack({ hhomogeneous: true })
+  function show(page: "clocks" | "picker") {
+    // The picker is as tall as the clocks, or taller if they leave too little room for results.
+    stack.vhomogeneous = page === "picker"
+    stack.visible_child_name = page
   }
-  const list = new Gtk.ListView({
-    model: new Gtk.NoSelection({ model: results }),
-    factory,
-    single_click_activate: true,
-  })
-  const activate = list.connect("activate", (_list, position) => add(position))
-  const changed = search.connect("search-changed", () => filter.changed(Gtk.FilterChange.DIFFERENT))
-  const entered = search.connect("activate", () => {
-    filter.changed(Gtk.FilterChange.DIFFERENT)
-    add(0)
-  })
-  const count = createBinding(results, "nItems")
-  createEffect(() => {
-    clocks.saved()
-    filter.changed(Gtk.FilterChange.DIFFERENT)
-  })
-  onCleanup(() => {
-    search.disconnect(changed)
-    search.disconnect(entered)
-    list.disconnect(activate)
-    factory.disconnect(setup)
-    factory.disconnect(bind)
-    factory.disconnect(unbind)
-    boundRows.clear()
-    filter.set_filter_func(null)
-  })
-
+  const picker = ClockPicker({ now: current, clocks, onDone: () => show("clocks") })
   const tiles = ClockTiles({
     now: current,
     clocks,
     onAdd: () => {
-      search.text = ""
-      filter.changed(Gtk.FilterChange.DIFFERENT)
-      stack.visible_child_name = "picker"
-      search.grab_focus()
+      show("picker")
+      picker.start()
     },
   })
   stack.add_named(
@@ -139,42 +57,7 @@ export default function WorldClocksPopover({
     ) as Gtk.Widget,
     "clocks",
   )
-  stack.add_named(
-    (
-      <box class="picker" orientation={Gtk.Orientation.VERTICAL} spacing={12}>
-        <box spacing={8}>
-          <button
-            class="back"
-            tooltipText="Back to clocks"
-            onClicked={() => {
-              stack.visible_child_name = "clocks"
-            }}
-          >
-            <image iconName="go-previous-symbolic" pixelSize={16} />
-          </button>
-          <label class="heading" label="Add clock" />
-        </box>
-        {search}
-        <label
-          class="empty"
-          label="No time zones found"
-          heightRequest={240}
-          visible={count((n) => n === 0)}
-        />
-        <scrolledwindow
-          hscrollbarPolicy={Gtk.PolicyType.NEVER}
-          vscrollbarPolicy={Gtk.PolicyType.AUTOMATIC}
-          overlayScrolling={false}
-          minContentHeight={240}
-          maxContentHeight={240}
-          visible={count((n) => n > 0)}
-        >
-          {list}
-        </scrolledwindow>
-      </box>
-    ) as Gtk.Widget,
-    "picker",
-  )
+  stack.add_named(picker.page, "picker")
 
   const card = (
     <box
@@ -204,11 +87,9 @@ export default function WorldClocksPopover({
   }
   createEffect(() => {
     if (!open()) return
-    stack.visible_child_name = "clocks"
+    show("clocks")
     limitHeight()
   })
-  const stopped = search.connect("stop-search", onClose)
-  onCleanup(() => search.disconnect(stopped))
   const popup = PopupWindow({
     place: above(anchor),
     child: card,

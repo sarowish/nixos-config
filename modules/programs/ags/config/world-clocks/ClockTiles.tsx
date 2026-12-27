@@ -21,12 +21,10 @@ import {
 } from "../services/world-clocks-state"
 import { DayLine } from "./DayLine"
 import { tileGap, TileLayout } from "./TileLayout"
+import { clockText, offsetMinutes } from "./time"
 
 type WorldClocks = ReturnType<typeof createWorldClocks>
 type Time = Accessor<GLib.DateTime>
-
-const offsetMinutes = (time: GLib.DateTime) => Number(time.get_utc_offset()) / 60_000_000
-const clockText = (time: GLib.DateTime) => time.format("%H:%M") ?? ""
 
 /** The part of a day that a clock shows, or null for a time zone without a place. */
 function dayAt(time: GLib.DateTime, coordinates: Coordinates | null) {

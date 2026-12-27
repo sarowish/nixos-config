@@ -15,7 +15,8 @@ window.WorldClocksPopover {
   // The scrollbar goes in the space beside the tiles.
   .local,
   .tiles,
-  .picker,
+  .search-field,
+  listview,
   .error {
     margin-right: $inset;
   }
@@ -135,56 +136,86 @@ window.WorldClocksPopover {
     color: var(--pastel);
   }
 
-  .picker {
-    padding: 8px;
+  .search-field {
+    min-height: 48px;
+    padding: 0 14px 0 8px;
+    border-radius: $tile-radius;
+    background: var(--inset);
 
-    button {
-      min-width: 26px;
-      min-height: 26px;
-      border-radius: 8px;
+    entry {
+      min-height: 32px;
+      padding: 0;
+      border: none;
+      outline: none;
+      color: var(--text);
+      background: transparent;
+      box-shadow: none;
+      caret-color: var(--pastel);
+      font-size: 16px;
+      font-weight: 500;
+
+      > text > placeholder {
+        color: var(--text-muted);
+      }
     }
-    .heading {
-      font-size: 15px;
-      font-weight: 600;
+  }
+  .back {
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 16px;
+    color: var(--pastel);
+
+    &:hover {
+      background: var(--inset-strong);
+    }
+  }
+
+  listview {
+    color: var(--text);
+    background: transparent;
+
+    row {
+      padding: 0;
+      background: transparent;
+      outline: none;
+    }
+    .result {
+      padding: 8px 14px;
+      border-radius: $tile-radius;
+      transition: background-color 120ms ease-out;
     }
     .clock-name {
       font-size: 14px;
     }
     .clock-detail {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-muted);
     }
+    .clock-time {
+      font-size: 18px;
+    }
+    row:hover .result {
+      background: var(--inset);
+    }
+    // The result that Enter adds.
+    .first,
+    row:hover .first,
+    row:focus-visible .result {
+      background: color-mix(in srgb, var(--pastel) 24%, var(--surface));
+
+      .clock-detail {
+        color: color-mix(in srgb, var(--text) 74%, var(--surface));
+      }
+    }
+    &:focus-within row:not(:focus) .first {
+      background: transparent;
+    }
   }
+
   .empty,
   .error {
     font-size: 12px;
     color: var(--text-muted);
-  }
-  entry.search {
-    min-height: 32px;
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--text);
-    background: var(--inset);
-    font-size: 13px;
-    &:focus-within {
-      border-color: var(--pastel);
-      box-shadow: none;
-      outline: none;
-    }
-  }
-  listview {
-    color: var(--text);
-    background: transparent;
-    row {
-      padding: 9px 6px;
-      border-radius: 8px;
-      &:hover,
-      &:focus-visible {
-        background: var(--inset);
-      }
-    }
   }
   scrollbar.vertical {
     min-width: 4px;
@@ -216,8 +247,5 @@ window.WorldClocksPopover {
     &:active slider {
       background: var(--pastel);
     }
-  }
-  .add-icon {
-    color: var(--pastel);
   }
 }
