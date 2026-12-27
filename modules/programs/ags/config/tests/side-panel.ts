@@ -23,6 +23,9 @@ import { createNotificationPopups } from "../notifications/NotificationPopups"
 
 // The space around the panel. The test session has no bar for it to sit above.
 const gap = 8
+// How long to wait until the panel has opened or closed, with time to spare for slow frames.
+const openingMs = 1100
+const closingMs = 500
 
 const wait = (ms: number) => new Promise<void>((resolve) => timeout(ms, resolve))
 function check(value: unknown, message: string) {
@@ -145,7 +148,7 @@ app.start({
       const scheduleRequests: number[] = []
       const powerActions: PowerAction[] = []
       let weatherRefreshes = 0
-      let refreshedWhileSliding = false
+      let widthAtRefresh = 0
       createRoot((cleanup) => {
         dispose = cleanup
         const [schedule, updateSchedule] = createState<ShutdownSchedule | null>(null)
@@ -188,7 +191,7 @@ app.start({
           refresh: async () => {
             weatherRefreshes++
             const window = app.get_window("panel") as Astal.Window
-            refreshedWhileSliding ||= window.margin_right !== gap
+            widthAtRefresh = window.get_width()
             updateUpdatedAt(Date.now())
           },
           search: async (query) => {
@@ -298,17 +301,21 @@ app.start({
       const popupWindow = app.get_window("notification-popups") as Astal.Window
       // Cursor snapshots need the output that actually receives keyboard focus.
       let activeMonitor: Gdk.Monitor | undefined
-      // Every height the window has while something opens it.
-      async function openingHeights(open: () => void) {
+      // Every width and height the window has while something opens it.
+      async function openingSizes(open: () => void) {
+        const widths = new Set<number>()
         const heights = new Set<number>()
         const tick = window.add_tick_callback(() => {
-          if (window.get_height() > 0) heights.add(window.get_height())
+          if (window.get_height() > 0) {
+            widths.add(window.get_width())
+            heights.add(window.get_height())
+          }
           return true
         })
         open()
-        await wait(350)
+        await wait(openingMs)
         window.remove_tick_callback(tick)
-        return [...heights]
+        return { widths: [...widths], heights: [...heights] }
       }
       // The heights of the controls themselves while something in them changes. Rows above the
       // change jump when these skip from the old height to the new one, even if the panel follows
@@ -329,11 +336,12 @@ app.start({
       for (let tries = 0; tries < 20 && !Wp.get_default()!.audio.speakers?.length; tries++)
         await wait(50)
       for (const monitor of app.get_monitors()) {
-        const heights = await openingHeights(() => panel.toggle(monitor))
+        const { widths, heights } = await openingSizes(() => panel.toggle(monitor))
         check(
-          heights.length === 1,
-          `The panel must slide in at its final height, not grow into it: ${heights}`,
+          heights.every((height) => height > heights.at(-1)! * 0.8 && height <= heights.at(-1)!),
+          `The panel must open close to its final height, not grow from nothing: ${heights}`,
         )
+        check(widths.length > 4, `The panel must widen smoothly: ${widths}`)
         check(
           window.visible && panel.monitor.peek() === monitor,
           "Panel did not open on the requested monitor",
@@ -482,7 +490,15 @@ app.start({
         }
         if (window.is_active) activeMonitor = monitor
         panel.toggle(monitor)
-        await wait(300)
+        await wait(100)
+        panel.toggle(monitor)
+        await wait(openingMs)
+        check(
+          window.visible && window.get_width() === widths.at(-1),
+          "Opening the panel again while it closes must bring it back",
+        )
+        panel.toggle(monitor)
+        await wait(closingMs)
         check(!window.visible, "Toggle did not close the panel")
         const closedPopupRect = notificationPopups.bounds.peek()
         check(
@@ -497,7 +513,7 @@ app.start({
       const monitor = activeMonitor ?? app.get_monitors()[0]
       check(monitor, "No Wayland monitor is available")
       panel.toggle(monitor)
-      await wait(300)
+      await wait(openingMs)
       const empty = widgets(window)
       const emptySummary = empty.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-summary"),
@@ -510,7 +526,7 @@ app.start({
       )
       check(window.get_width() <= 440, "The empty weather view should fit the panel")
       panel.close()
-      await wait(250)
+      await wait(closingMs)
       setLocation({ id: 1, name: "Test city", detail: "Test region", latitude: 0, longitude: 0 })
       const now = Math.floor(Date.now() / 1000)
       const forecast: Forecast = {
@@ -581,15 +597,15 @@ app.start({
       setSchedule({ type: "poweroff", when: Date.now() + 94 * 60_000 + 20_000 })
       setWeatherUpdatedAt(0)
       panel.toggle(monitor)
-      check(weatherRefreshes === 0, "Opening must not initialize weather during the slide")
+      check(weatherRefreshes === 0, "Opening must not initialize weather before the panel is there")
       panel.close(true)
       await wait(250)
-      check(weatherRefreshes === 0, "Closing during the slide must cancel the pending refresh")
+      check(weatherRefreshes === 0, "Closing while the panel opens must cancel the pending refresh")
       panel.toggle(monitor)
-      await wait(350)
+      await wait(openingMs)
       check(
-        weatherRefreshes === 1 && !refreshedWhileSliding,
-        "Stale weather should refresh once after the panel finishes sliding in",
+        weatherRefreshes === 1 && widthAtRefresh === window.get_width(),
+        "Stale weather should refresh once after the panel has opened",
       )
       check(window.get_width() <= 440, "Loaded weather or schedule stretched the panel")
       const dndTile = widgets(window).find(
@@ -1008,9 +1024,9 @@ app.start({
       )
       setForecast(forecast)
       panel.close()
-      await wait(250)
+      await wait(closingMs)
       panel.toggle(monitor)
-      await wait(300)
+      await wait(openingMs)
       check(
         controls.get_mapped() && !weatherPage.get_mapped(),
         "A normal panel opening should always start at Control center",
@@ -1054,9 +1070,9 @@ app.start({
         outputSelector.emit("clicked")
         await wait(300)
         panel.toggle(monitor)
-        await wait(250)
+        await wait(closingMs)
         panel.toggle(monitor)
-        await wait(250)
+        await wait(openingMs)
         check(!outputList.get_mapped(), "The output list must close with the panel")
       }
       // The countdown to a schedule set elsewhere, 94 minutes and 20 seconds away.
@@ -1428,23 +1444,44 @@ app.start({
         "Committing a valid Kelvin readout must call ApplyTemperature with default transition",
       )
       wallpaper.emit("clicked")
-      await wait(300)
+      await wait(closingMs)
       check(
         launched === monitor && !window.visible,
         "Wallpaper launch did not close the panel and preserve its monitor",
       )
+      // A page that has the same size as the last time must also arrive while the panel opens.
+      const pages = controls.get_parent()!
+      for (const [name, toggle] of [
+        ["controls", panel.toggle],
+        ["weather page", panel.toggleWeather],
+      ] as const) {
+        toggle(monitor)
+        await wait(openingMs)
+        toggle(monitor)
+        await wait(closingMs)
+        toggle(monitor)
+        await wait(350)
+        const painted = paintedHeight(widgetFrame(pages, window))
+        check(
+          painted > pages.get_height() / 4,
+          `The ${name} must not stay empty when opened again: ${painted}/${pages.get_height()}`,
+        )
+        await wait(openingMs)
+        toggle(monitor)
+        await wait(closingMs)
+      }
       panel.toggleWeather(monitor)
-      await wait(300)
+      await wait(openingMs)
       check(
         window.visible && weatherPage.get_mapped() && !controls.get_mapped(),
         "Weather shortcut should open the panel directly on the weather page",
       )
       panel.toggleWeather(monitor)
-      await wait(300)
+      await wait(closingMs)
       check(!window.visible, "Repeating the weather shortcut on the weather page should close it")
-      const heights = await openingHeights(() => panel.toggle(monitor))
+      const { heights } = await openingSizes(() => panel.toggle(monitor))
       check(
-        heights.length === 1 && heights[0] < window.gdkmonitor.get_geometry().height - gap * 2,
+        Math.max(...heights) < window.gdkmonitor.get_geometry().height - gap * 2,
         `The controls must not open at the height of the weather page: ${heights}`,
       )
       panel.toggleWeather(monitor)
@@ -1454,7 +1491,7 @@ app.start({
         "Weather shortcut should switch to weather when controls are already open",
       )
       dismissPanel()
-      await wait(250)
+      await wait(closingMs)
       check(!window.visible, "Opening another overlay did not dismiss the panel")
       check(weatherRefreshes === 1, "Reopening with fresh weather should reuse the cached forecast")
       print("Side panel smoke test passed")

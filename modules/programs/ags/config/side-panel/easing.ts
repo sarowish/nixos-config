@@ -9,6 +9,12 @@ export const between = (ms: number, start: number, end: number) =>
 /** Starts at full speed and slows down towards the end. */
 export const easeOut = (progress: number) => 1 - (1 - clamp(progress)) ** 3
 
+/** Starts and stops softly. */
+export function easeInOut(progress: number) {
+  const value = clamp(progress)
+  return value * value * (3 - 2 * value)
+}
+
 /** CSS cubic-bezier(0.35, 0, 0.1, 1): a soft start and a long, gentle stop. */
 export function glide(progress: number) {
   const curve = (t: number, a: number, b: number) =>

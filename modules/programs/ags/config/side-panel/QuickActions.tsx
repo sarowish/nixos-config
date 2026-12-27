@@ -95,9 +95,13 @@ export function createQuickActions({
   }
   const powerBar = createPowerBar({ power, open, onClose })
 
+  let tileRow!: Gtk.Box
+  const errorLabel = (
+    <label class="error" wrap xalign={0} visible={power.error(Boolean)} label={power.error} />
+  ) as Gtk.Label
   const tiles = (
     <box orientation={Gtk.Orientation.VERTICAL} spacing={8} valign={Gtk.Align.END}>
-      <box homogeneous spacing={8}>
+      <box homogeneous spacing={8} $={(box: Gtk.Box) => (tileRow = box)}>
         <Tile
           name="Do not disturb"
           icon={notifications.dnd((value) =>
@@ -142,7 +146,7 @@ export function createQuickActions({
           onClicked={onOpenWallpapers}
         />
       </box>
-      <label class="error" wrap xalign={0} visible={power.error(Boolean)} label={power.error} />
+      {errorLabel}
       {powerBar.widget}
     </box>
   ) as Gtk.Box
@@ -157,6 +161,8 @@ export function createQuickActions({
 
   return {
     widget: views,
+    /** What is in it now, from top to bottom. */
+    rows: () => (editing.peek() ? [editor.widget] : [tileRow, errorLabel, powerBar.widget]),
     /** Leaves the shutdown editor or an unanswered power question. */
     cancel: () => closeEditor() || powerBar.cancel(),
   }

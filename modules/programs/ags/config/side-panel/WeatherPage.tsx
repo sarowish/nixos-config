@@ -557,6 +557,8 @@ export function createWeatherPage({
   return {
     widget: overlay,
     scene,
+    /** Everything in front of the scene. */
+    content,
     scroll,
     temperature: heroTemperature,
     /** Everything above the part that scrolls. */

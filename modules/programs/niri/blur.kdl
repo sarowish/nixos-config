@@ -33,8 +33,15 @@ layer-rule {
         color "#0000004d"
     }
     background-effect {
-        blur true
         xray false
+    }
+}
+
+// The side panel requests its blur itself, so that it can fade without leaving a blurred area.
+layer-rule {
+    match namespace="^ags-(launcher|calendar|world-clocks|player|volume-(osd-)?(track|sink)|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
+    background-effect {
+        blur true
     }
 }
 

@@ -6,6 +6,8 @@ import Pango from "gi://Pango?version=1.0"
 import { heightAround } from "./AnimatedHeight"
 import { between, mix } from "./easing"
 import { Motion } from "./Motion"
+import { controlsArrival, weatherArrival, weatherDeparture, type PageArrival } from "./page-arrival"
+import type { PanelFrame } from "./panel-arrival"
 import { drawStill, point, rect, widgetStill, type Still } from "./still"
 import { color, withAlpha } from "./weather-colors"
 import {
@@ -96,15 +98,23 @@ export const PanelPages = GObject.registerClass(
     private change: { opening: boolean; frame: WeatherFrame } | null = null
     private parts: Parts | null = null
     private laidOut = false
+    // While the panel opens or closes: how far it is, and what draws the page once it has a size.
+    private arrival: { frame: PanelFrame; page: PageArrival | null } | null = null
+    // Another page was opened before this one had arrived, which leaves nothing more to arrive.
+    private skipping = false
+    private rows!: () => Gtk.Widget[]
     private motion = new Motion(this, (ms, done) => this.step(ms, done))
 
     setup({
       controls,
+      rows,
       summary,
       weather,
       onWeatherShown,
     }: {
       controls: Gtk.Widget
+      /** The rows of the controls, from top to bottom. */
+      rows: () => Gtk.Widget[]
       /** The weather row at the top of the controls. */
       summary: WeatherSummary
       weather: WeatherView
@@ -112,6 +122,7 @@ export const PanelPages = GObject.registerClass(
       onWeatherShown: (shown: boolean) => void
     }) {
       this.controls = controls
+      this.rows = rows
       this.summary = summary
       this.weather = weather
       this.onWeatherShown = onWeatherShown
@@ -125,6 +136,10 @@ export const PanelPages = GObject.registerClass(
       this.page = page
       const opening = page === "weather"
       if (opening) this.onWeatherShown(true)
+      if (this.arrival) {
+        this.endArrival()
+        this.skipping = true
+      }
       if (!animate || !this.get_mapped()) return this.settle()
       if (this.change) {
         if (!this.parts) return this.settle()
@@ -142,6 +157,40 @@ export const PanelPages = GObject.registerClass(
       heightAround(this)?.hold()
       this.queue_resize()
       this.motion.run(0, opening ? openingMs : closingMs)
+    }
+
+    /** Shows how the page comes in or leaves while the panel opens or closes. */
+    show_arrival(frame: PanelFrame) {
+      if (frame.settled) {
+        this.skipping = false
+        this.endArrival()
+        return
+      }
+      const leaving = frame.contents < 1
+      if (this.change || (this.skipping && !leaving)) return
+      if (!this.arrival) {
+        this.laidOut = leaving
+        // Otherwise GTK skips the layout when the page has the same size as the last time.
+        if (!leaving) this.queue_allocate()
+      }
+      this.arrival = { frame, page: this.arrival?.page ?? null }
+      if (this.laidOut) this.arrival.page ??= this.startArrival(leaving)
+      this.queue_draw()
+    }
+
+    private startArrival(leaving: boolean) {
+      const drawChild = (child: Gtk.Widget, snapshot: Gtk.Snapshot) =>
+        this.snapshot_child(child, snapshot)
+      if (this.page === "controls")
+        return controlsArrival(this, this.controls, this.rows, drawChild)
+      return (leaving ? weatherDeparture : weatherArrival)(this, this.weather, drawChild)
+    }
+
+    private endArrival() {
+      if (!this.arrival) return
+      this.arrival.page?.release?.()
+      this.arrival = null
+      this.queue_draw()
     }
 
     private step(ms: number, done: boolean) {
@@ -230,6 +279,8 @@ export const PanelPages = GObject.registerClass(
 
     vfunc_unmap() {
       if (this.change) this.settle()
+      this.skipping = false
+      this.endArrival()
       super.vfunc_unmap()
     }
 
@@ -260,6 +311,7 @@ export const PanelPages = GObject.registerClass(
       if (!this.change) {
         const page = this.page === "weather" ? this.weather.widget : this.controls
         page.allocate(width, height, -1, null)
+        this.laidOut = true
         return
       }
       const natural = (page: Gtk.Widget) => page.measure(Gtk.Orientation.VERTICAL, width)[1]
@@ -276,6 +328,13 @@ export const PanelPages = GObject.registerClass(
     }
 
     vfunc_snapshot(snapshot: Gtk.Snapshot) {
+      if (this.arrival) {
+        const { frame, page } = this.arrival
+        snapshot.push_clip(rect(0, 0, this.get_width(), this.get_height()))
+        page?.draw(snapshot, frame)
+        snapshot.pop()
+        return
+      }
       if (!this.change || !this.parts) {
         // Until the pictures are ready, the page that is about to leave stays as it was.
         const weatherShown = this.change ? !this.change.opening : this.page === "weather"

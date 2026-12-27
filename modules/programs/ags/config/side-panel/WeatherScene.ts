@@ -560,7 +560,8 @@ function significantChange(a: SceneWeather, b: SceneWeather) {
 // The clouds start this far from their places when the sky opens.
 const cloudTravel = 70
 const riseHeight = 60
-const arrived: SkyEntrance = { glow: 1, rise: 1, clouds: 1, rest: 1 }
+/** The sky once everything in it is there. */
+export const arrived: SkyEntrance = { glow: 1, rise: 1, clouds: 1, rest: 1 }
 
 const TRANSITION_SECONDS = 0.22
 const FADE_LERP_SECONDS = 0.18
