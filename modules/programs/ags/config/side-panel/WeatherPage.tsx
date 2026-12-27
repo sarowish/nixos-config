@@ -31,7 +31,10 @@ import { DayPage, HourPage } from "./WeatherDetails"
 /** A day or an hour opened from the forecast, by its time. */
 type Detail = { kind: "day" | "hour"; time: number }
 
-export default function WeatherPage({
+/** The weather page, with the parts that the panel moves on their own when it opens the page. */
+export type WeatherView = ReturnType<typeof createWeatherPage>
+
+export function createWeatherPage({
   weather,
   now,
   active,
@@ -134,9 +137,17 @@ export default function WeatherPage({
     if (choosing.peek() && active.peek()) search.grab_focus()
   })
   let hero!: Gtk.Box
+  let heroTemperature!: Gtk.Label
+  let sections!: Gtk.Box
+  let forecast!: Gtk.Box
   const scroll = (
     <scrolledwindow class="weather-scroll" hscrollbarPolicy={Gtk.PolicyType.NEVER} vexpand>
-      <box class="weather-content" orientation={Gtk.Orientation.VERTICAL} spacing={12}>
+      <box
+        class="weather-content"
+        orientation={Gtk.Orientation.VERTICAL}
+        spacing={12}
+        $={(self: Gtk.Box) => (sections = self)}
+      >
         <box
           class="weather-hero"
           orientation={Gtk.Orientation.VERTICAL}
@@ -155,6 +166,7 @@ export default function WeatherPage({
             class="hero-temperature"
             xalign={0}
             label={weather.forecast((value) => temperature(value?.current.temperature))}
+            $={(self: Gtk.Label) => (heroTemperature = self)}
           />
           <label class="hero-condition" xalign={0} wrap label={condition((value) => value.text)} />
           <label
@@ -194,6 +206,7 @@ export default function WeatherPage({
           visible={weather.forecast(Boolean)}
           orientation={Gtk.Orientation.VERTICAL}
           spacing={12}
+          $={(self: Gtk.Box) => (forecast = self)}
         >
           <NowcastCard weather={weather} now={now} />
           <TrendCard
@@ -535,5 +548,25 @@ export default function WeatherPage({
     if (detail && list.length >= depth) pageScrolls[detail.kind][0].vadjustment.value = 0
     depth = list.length
   })
-  return overlay
+  const children = (parent: Gtk.Widget) => {
+    const list: Gtk.Widget[] = []
+    for (let child = parent.get_first_child(); child; child = child.get_next_sibling())
+      list.push(child)
+    return list
+  }
+  return {
+    widget: overlay,
+    scene,
+    scroll,
+    temperature: heroTemperature,
+    /** Everything above the part that scrolls. */
+    header: children(content).filter((child) => child !== pages),
+    /** The texts around the large temperature. */
+    details: children(hero).filter((child) => child !== heroTemperature),
+    /** Everything below the large temperature, from top to bottom. */
+    cards: () =>
+      children(sections).flatMap((child) =>
+        child === hero ? [] : child === forecast ? children(forecast) : [child],
+      ),
+  }
 }

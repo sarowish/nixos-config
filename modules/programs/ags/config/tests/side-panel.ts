@@ -7,6 +7,7 @@ import Wp from "gi://AstalWp?version=0.1"
 import GLib from "gi://GLib?version=2.0"
 import { timeout } from "ags/time"
 import { createSidePanel } from "../side-panel/SidePanel"
+import type WeatherScene from "../side-panel/WeatherScene"
 import { createVolumeOsd } from "../services/volume-osd"
 import type { createPower, PowerAction } from "../services/power"
 import type { createWeather } from "../services/weather"
@@ -41,6 +42,19 @@ function widgetFrame(widget: Gtk.Widget, window: Gtk.Window) {
   check(node, "The widget produced no visible content")
   const texture = window.get_renderer()!.render_texture(node!, widget.compute_bounds(widget)[1])
   return texturePixels(texture)
+}
+
+/** How much two frames differ, with the second one moved to the left. */
+function difference(
+  a: ReturnType<typeof widgetFrame>,
+  b: ReturnType<typeof widgetFrame>,
+  shift = 0,
+) {
+  let sum = 0
+  for (let y = 0; y < a.height; y++)
+    for (let x = 0; x < (a.width - shift) * a.channels; x++)
+      sum += Math.abs(a.pixels[y * a.stride + x] - b.pixels[y * b.stride + x + shift * b.channels])
+  return sum
 }
 
 function paintedHeight(frame: ReturnType<typeof widgetFrame>) {
@@ -830,6 +844,26 @@ app.start({
           "Disabling animations should stop weather animation updates",
         )
         settings.gtk_enable_animations = true
+        // The page's animations move pictures of the clouds, and the scene takes over at the end.
+        setForecast({ ...forecast, current: { ...forecast.current, code: 3, cloudCover: 100 } })
+        await wait(500)
+        const clouds = scene as ReturnType<typeof WeatherScene>
+        clouds.holdClouds()
+        clouds.queue_draw()
+        await wait(1500)
+        const held = widgetFrame(scene, window)
+        clouds.releaseClouds()
+        clouds.queue_draw()
+        await wait(50)
+        const released = widgetFrame(scene, window)
+        const jump = difference(held, released)
+        const twoPixels = difference(released, released, 2)
+        check(
+          jump < twoPixels,
+          `The clouds must go on from where they were held: ${jump}/${twoPixels}`,
+        )
+        setForecast(forecast)
+        await wait(300)
       }
       back.emit("clicked")
       await wait(300)
@@ -845,6 +879,21 @@ app.start({
       check(
         window.get_focus() === summary,
         "Back should return keyboard focus to the weather summary",
+      )
+      summary.emit("clicked")
+      await wait(150)
+      check(
+        controls.get_mapped() && weatherPage.get_mapped() && window.get_height() > controlsHeight,
+        "The panel should grow from the controls into the weather page",
+      )
+      back.emit("clicked")
+      await wait(500)
+      check(
+        controls.get_mapped() &&
+          !weatherPage.get_mapped() &&
+          controls.can_target &&
+          window.get_height() === controlsHeight,
+        "Going back before the weather page has opened should leave the controls as they were",
       )
       const hiddenFrames = animationFrames
       await wait(100)
@@ -1337,7 +1386,7 @@ app.start({
         `The controls must not open at the height of the weather page: ${heights}`,
       )
       panel.toggleWeather(monitor)
-      await wait(300)
+      await wait(500)
       check(
         window.visible && weatherPage.get_mapped() && !controls.get_mapped(),
         "Weather shortcut should switch to weather when controls are already open",

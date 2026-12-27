@@ -11,7 +11,10 @@ import { iconColors } from "./weather-colors"
 import { weatherTime } from "./weather-format"
 import { registerWeatherIcons } from "./weather-icons"
 
-export default function WeatherCard({
+/** The weather row, with the parts that the panel moves on their own when it opens the page. */
+export type WeatherSummary = ReturnType<typeof createWeatherSummary>
+
+export function createWeatherSummary({
   weather,
   now,
   onOpen,
@@ -36,7 +39,9 @@ export default function WeatherCard({
     )
   })
   const loaded = weather.forecast(Boolean)
-  return (
+  let icon!: Gtk.Image
+  let temperatureLabel!: Gtk.Label
+  const widget = (
     <button class="weather-summary" tooltipText="Open weather" onClicked={onOpen}>
       <box orientation={Gtk.Orientation.VERTICAL} spacing={6}>
         <box spacing={14}>
@@ -48,11 +53,13 @@ export default function WeatherCard({
             })}
             iconName={condition((value) => value.icon)}
             pixelSize={52}
+            $={(self: Gtk.Image) => (icon = self)}
           />
           <label
             class="temperature"
             visible={loaded}
             label={weather.forecast((value) => temperature(value?.current.temperature))}
+            $={(self: Gtk.Label) => (temperatureLabel = self)}
           />
           <box
             orientation={Gtk.Orientation.VERTICAL}
@@ -108,5 +115,6 @@ export default function WeatherCard({
         />
       </box>
     </button>
-  )
+  ) as Gtk.Button
+  return { widget, icon, temperature: temperatureLabel }
 }

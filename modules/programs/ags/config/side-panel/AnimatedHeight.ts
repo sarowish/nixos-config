@@ -2,15 +2,18 @@ import { Gtk } from "ags/gtk4"
 import GObject from "gi://GObject?version=2.0"
 import Graphene from "gi://Graphene?version=1.0"
 import Gsk from "gi://Gsk?version=4.0"
+import { easeOut, mix } from "./easing"
+import { Motion } from "./Motion"
 
-const durationUs = 220_000
-// A slow frame, such as the first one of a new page, must not skip most of the animation.
-const maxFrameStepUs = 24_000
+const durationMs = 220
 
 /**
  * Gives its child the child's natural height, up to a limit, and animates every change while it is
  * on screen. The child is laid out at its final height and stays on the bottom edge, so only the
  * top edge moves.
+ *
+ * A widget inside that animates its own height calls `hold` first, `follow` after every step and
+ * `release` at the end. This then takes over the child's height as it is.
  */
 export const AnimatedHeight = GObject.registerClass(
   class AnimatedHeight extends Gtk.Widget {
@@ -21,12 +24,15 @@ export const AnimatedHeight = GObject.registerClass(
     private current = 0
     private target = 0
     private from = 0
-    private elapsedUs = 0
-    private lastFrame = 0
-    private tick: number | undefined
+    private holds = 0
     // Whether this has been laid out since it was last shown. GTK maps a window before measuring it,
     // so being mapped doesn't mean that there is a height on screen to animate from.
     private settled = false
+    private motion = new Motion(this, (ms) => {
+      this.current = Math.round(mix(this.from, this.target, easeOut(ms / durationMs)))
+      this.queue_resize()
+      this.onStep?.(this.current)
+    })
 
     setup(child: Gtk.Widget, onStep: (height: number) => void) {
       this.childWidget = child
@@ -40,45 +46,49 @@ export const AnimatedHeight = GObject.registerClass(
       this.queue_resize()
     }
 
+    hold() {
+      this.holds++
+    }
+
+    release() {
+      this.holds--
+    }
+
+    follow() {
+      if (!this.childWidget || !this.settled) return
+      this.motion.stop()
+      this.current = this.target = this.childHeight()
+      this.queue_resize()
+      this.onStep?.(this.current)
+    }
+
+    private childHeight() {
+      const [minimum] = this.childWidget!.measure(Gtk.Orientation.HORIZONTAL, -1)
+      // GTK also asks for the height at other widths; only the real one decides where to go.
+      const width = Math.max(minimum, this.contentWidth)
+      const [, height] = this.childWidget!.measure(Gtk.Orientation.VERTICAL, width)
+      return Math.min(this.limit, height)
+    }
+
     private aim(goal: number) {
-      if (!this.settled) {
+      if (!this.settled || this.holds > 0) {
         this.current = this.target = goal
         return
       }
       if (goal === this.target) return
       this.from = this.current
       this.target = goal
-      this.elapsedUs = 0
-      this.lastFrame = 0
-      this.tick ??= this.add_tick_callback((_widget, clock) => {
-        const now = clock.get_frame_time()
-        if (this.lastFrame) this.elapsedUs += Math.min(now - this.lastFrame, maxFrameStepUs)
-        this.lastFrame = now
-        const progress = Gtk.Settings.get_default()?.gtk_enable_animations
-          ? Math.min(1, this.elapsedUs / durationUs)
-          : 1
-        this.current = Math.round(this.from + (this.target - this.from) * (1 - (1 - progress) ** 3))
-        this.queue_resize()
-        this.onStep?.(this.current)
-        if (progress < 1) return true
-        this.tick = undefined
-        return false
-      })
-    }
-
-    private stop() {
-      if (this.tick !== undefined) this.remove_tick_callback(this.tick)
-      this.tick = undefined
+      this.motion.run(0, durationMs)
     }
 
     teardown() {
-      this.stop()
+      this.motion.stop()
       this.childWidget?.unparent()
       this.childWidget = null
     }
 
     vfunc_unmap() {
-      this.stop()
+      this.motion.stop()
       this.settled = false
       super.vfunc_unmap()
     }
@@ -89,12 +99,11 @@ export const AnimatedHeight = GObject.registerClass(
 
     vfunc_measure(orientation: Gtk.Orientation): [number, number, number, number] {
       if (!this.childWidget?.should_layout()) return [0, 0, -1, -1]
-      const [minimum, natural] = this.childWidget.measure(Gtk.Orientation.HORIZONTAL, -1)
-      if (orientation === Gtk.Orientation.HORIZONTAL) return [minimum, natural, -1, -1]
-      // GTK also asks for the height at other widths; only the real one decides where to go.
-      const width = Math.max(minimum, this.contentWidth)
-      const [, height] = this.childWidget.measure(Gtk.Orientation.VERTICAL, width)
-      this.aim(Math.min(this.limit, height))
+      if (orientation === Gtk.Orientation.HORIZONTAL) {
+        const [minimum, natural] = this.childWidget.measure(Gtk.Orientation.HORIZONTAL, -1)
+        return [minimum, natural, -1, -1]
+      }
+      this.aim(this.childHeight())
       return [this.current, this.current, -1, -1]
     }
 
@@ -111,3 +120,7 @@ export const AnimatedHeight = GObject.registerClass(
     }
   },
 )
+
+/** The panel's height, for a widget inside it that animates its own. */
+export const heightAround = (widget: Gtk.Widget) =>
+  widget.get_ancestor(AnimatedHeight.$gtype) as InstanceType<typeof AnimatedHeight> | null

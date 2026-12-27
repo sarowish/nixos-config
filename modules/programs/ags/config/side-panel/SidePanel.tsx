@@ -9,8 +9,9 @@ import type { createMired } from "../services/mired"
 import type { createVolumeOsd } from "../services/volume-osd"
 import { registerOverlay } from "../widgets/overlays"
 import { AnimatedHeight } from "./AnimatedHeight"
-import WeatherCard from "./WeatherCard"
-import WeatherPage from "./WeatherPage"
+import { PanelPages, type PanelPage } from "./PanelPages"
+import { createWeatherSummary } from "./WeatherSummary"
+import { createWeatherPage } from "./WeatherPage"
 import { createAudioControls } from "./AudioControls"
 import { createMiredControls } from "./MiredControls"
 import { createQuickActions } from "./QuickActions"
@@ -49,8 +50,9 @@ export function createSidePanel({
   const [monitor, setMonitor] = createState<Gdk.Monitor | null>(null)
   const open = monitor((value) => value !== null)
   const [now, setNow] = createState(Date.now())
-  const [page, setPage] = createState<"controls" | "weather">("controls")
-  const weatherActive = createComputed(() => open() && page() === "weather")
+  const [page, setPage] = createState<PanelPage>("controls")
+  const [weatherShown, setWeatherShown] = createState(false)
+  const weatherActive = createComputed(() => open() && weatherShown())
   const audioControls = createAudioControls()
   const miredControls = createMiredControls(mired)
   const quickActions = createQuickActions({
@@ -119,9 +121,7 @@ export function createSidePanel({
     updateBackdropInput()
   })
 
-  const summary = (
-    <WeatherCard weather={weather} now={now} onOpen={() => setPage("weather")} />
-  ) as Gtk.Button
+  const summary = createWeatherSummary({ weather, now, onOpen: () => setPage("weather") })
   // The bottom alignment keeps the rows in place while the panel is still taller than they are.
   const controls = (
     <scrolledwindow
@@ -131,7 +131,7 @@ export function createSidePanel({
       valign={Gtk.Align.END}
     >
       <box orientation={Gtk.Orientation.VERTICAL} spacing={16}>
-        {summary}
+        {summary.widget}
         <NotificationSection notifications={notifications} />
         {audioControls.widget}
         {miredControls.widget}
@@ -139,29 +139,19 @@ export function createSidePanel({
       </box>
     </scrolledwindow>
   ) as Gtk.ScrolledWindow
-  const pages = new Gtk.Stack({
-    hexpand: true,
-    vexpand: true,
-    hhomogeneous: false,
-    vhomogeneous: false,
-    transition_type: Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
-    transition_duration: 220,
+  const weatherPage = createWeatherPage({
+    weather,
+    now,
+    active: weatherActive,
+    onBack: () => {
+      setPage("controls")
+      summary.widget.grab_focus()
+    },
   })
-  pages.add_named(controls, "controls")
-  const weatherPage = (
-    <WeatherPage
-      weather={weather}
-      now={now}
-      active={weatherActive}
-      onBack={() => {
-        setPage("controls")
-        summary.grab_focus()
-      }}
-    />
-  ) as Gtk.Widget
-  pages.add_named(weatherPage, "weather")
+  const pages = new PanelPages({ hexpand: true, vexpand: true, overflow: Gtk.Overflow.HIDDEN })
+  pages.setup({ controls, summary, weather: weatherPage, onWeatherShown: setWeatherShown })
   createEffect(() => {
-    pages.visible_child_name = page()
+    pages.show_page(page(), true)
     notifications.setExpanded(open() && page() === "controls")
   })
   const height = new AnimatedHeight()
@@ -265,13 +255,11 @@ export function createSidePanel({
     } else animate(0)
   }
 
-  function show(output: Gdk.Monitor, targetPage: "controls" | "weather" = "controls") {
+  function show(output: Gdk.Monitor, targetPage: PanelPage = "controls") {
     dismissOthers()
-    const hidden = !window.visible
-    if (hidden) pages.transition_type = Gtk.StackTransitionType.NONE
+    // A closed panel slides in with the page already there.
+    if (!window.visible) pages.show_page(targetPage, false)
     setPage(targetPage)
-    pages.visible_child_name = targetPage
-    if (hidden) pages.transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT
     window.gdkmonitor = output
     backdrop.gdkmonitor = output
     const screen = output.get_geometry()
@@ -280,7 +268,7 @@ export function createSidePanel({
     width = Math.min(maximumWidth, screen.width - gap * 2)
     content.width_request = width - border * 2
     height.setBounds(width - border * 2, maximumHeight)
-    weatherPage.height_request = maximumHeight
+    weatherPage.widget.height_request = maximumHeight
     window.set_default_size(width, 0)
     slide()
     content.sensitive = true
@@ -317,6 +305,7 @@ export function createSidePanel({
     onGeometry(null, 0)
     cancelWeatherRefresh()
     if (tick !== undefined) window.remove_tick_callback(tick)
+    pages.teardown()
     height.teardown()
     window.destroy()
     backdrop.destroy()

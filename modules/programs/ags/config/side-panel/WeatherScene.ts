@@ -1,10 +1,13 @@
 import { createEffect, onCleanup, type Accessor } from "ags"
 import { Gdk, Gtk } from "ags/gtk4"
 import GObject from "gi://GObject?version=2.0"
-import Graphene from "gi://Graphene?version=1.0"
+import type Graphene from "gi://Graphene?version=1.0"
 import Gsk from "gi://Gsk?version=4.0"
 import { weatherSceneKind, type WeatherSceneKind } from "../services/weather-state"
+import { motionAllowed } from "./Motion"
+import { drawStill, point, rect, renderStill, type Still } from "./still"
 import { blend, color, weatherColors, withAlpha } from "./weather-colors"
+import type { SkyEntrance } from "./weather-transition"
 import { litMoon } from "./WeatherGraphs"
 import {
   celestialPositions,
@@ -42,9 +45,6 @@ type RimLight = {
   strength: number
 }
 
-const rect = (x: number, y: number, width: number, height: number) =>
-  new Graphene.Rect().init(x, y, width, height)
-const point = (x: number, y: number) => new Graphene.Point().init(x, y)
 const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value))
 
 function rounded(snapshot: Gtk.Snapshot, bounds: Graphene.Rect, radius: number, fill: Gdk.RGBA) {
@@ -404,6 +404,35 @@ function drawCloudBodies(
   snapshot.pop()
 }
 
+// The clouds and their mask end here, below the page's large temperature.
+const heroDepth = 360
+const farBlur = 4
+const nearBlur = 1.7
+
+function drawCloudLayer(
+  snapshot: Gtk.Snapshot,
+  clouds: CloudInstance[],
+  blur: number,
+  rimLight: RimLight | null,
+) {
+  if (rimLight) drawCloudRimHalos(snapshot, clouds, rimLight, blur)
+  drawCloudBodies(snapshot, clouds, blur, rimLight)
+}
+
+/** Whether the sun, the moon and the stars can be seen. */
+const isOpenSky = (kind: WeatherSceneKind) =>
+  kind === "clear" || kind === "partly-cloudy" || kind === "unknown"
+
+const hasDenseClouds = (kind: WeatherSceneKind) =>
+  kind === "overcast" || kind === "rain" || kind === "storm" || kind === "snow"
+
+function faded(snapshot: Gtk.Snapshot, opacity: number, draw: () => void) {
+  if (opacity <= 0) return
+  if (opacity < 1) snapshot.push_opacity(opacity)
+  draw()
+  if (opacity < 1) snapshot.pop()
+}
+
 function skyPalette(kind: WeatherSceneKind, day: boolean, twilight: number) {
   const stormy = kind === "rain" || kind === "storm"
   const grey = kind === "overcast" || kind === "fog"
@@ -528,6 +557,11 @@ function significantChange(a: SceneWeather, b: SceneWeather) {
   )
 }
 
+// The clouds start this far from their places when the sky opens.
+const cloudTravel = 70
+const riseHeight = 60
+const arrived: SkyEntrance = { glow: 1, rise: 1, clouds: 1, rest: 1 }
+
 const TRANSITION_SECONDS = 0.22
 const FADE_LERP_SECONDS = 0.18
 
@@ -555,8 +589,15 @@ const Scene = GObject.registerClass(
     private fadeProgress = 1
     private motionAllowed = false
     private phase = 0
+    // The clouds' own time. It stands still while pictures of them are shown, so that the clouds
+    // go on from the same place afterwards.
+    private cloudPhase = 0
     private frame = 0
     private tick?: number
+    private entrance = arrived
+    // The clouds' blurs and shapes take longer to draw than a frame lasts, so the entrance moves
+    // pictures of them.
+    private cloudStills: { far: Still | null; near: Still | null } | null = null
 
     setWeather(weather: SceneWeather) {
       const nextKind = weatherSceneKind(weather.code)
@@ -656,6 +697,7 @@ const Scene = GObject.registerClass(
         const dt = this.frame ? Math.min(frame - this.frame, 100_000) / 1_000_000 : 0
         this.frame = frame
         this.phase += dt
+        if (!this.cloudStills) this.cloudPhase += dt
         if (this.transition < 1) {
           this.transition = Math.min(1, this.transition + dt / TRANSITION_SECONDS)
           if (this.transition >= 1) this.previous = null
@@ -668,6 +710,34 @@ const Scene = GObject.registerClass(
         this.queue_draw()
         return true
       })
+    }
+
+    /** Takes the pictures of the clouds that `paint` moves, until `releaseClouds`. */
+    holdClouds() {
+      const width = this.get_width(),
+        height = this.get_height()
+      const layers = this.cloudLayers(width, this.weather, this.kind)
+      if (!layers) return
+      const area = rect(-cloudTravel, 0, width + cloudTravel * 2, Math.min(height, heroDepth))
+      const still = (clouds: CloudInstance[], blur: number) => {
+        const snapshot = new Gtk.Snapshot()
+        drawCloudLayer(snapshot, clouds, blur, layers.rimLight)
+        return renderStill(this, snapshot.to_node(), area)
+      }
+      this.previous = null
+      this.transition = 1
+      this.cloudStills = { far: still(layers.far, farBlur), near: still(layers.near, nearBlur) }
+    }
+
+    releaseClouds() {
+      this.cloudStills = null
+    }
+
+    /** Draws the scene on its way in, for the animation that opens and closes the page. */
+    paint(snapshot: Gtk.Snapshot, entrance: SkyEntrance) {
+      this.entrance = entrance
+      this.vfunc_snapshot(snapshot)
+      this.entrance = arrived
     }
 
     vfunc_snapshot(snapshot: Gtk.Snapshot) {
@@ -766,15 +836,19 @@ const Scene = GObject.registerClass(
       kind: WeatherSceneKind,
     ) {
       const t = this.phase
+      const { glow, rise, rest } = this.entrance
       const stormy = kind === "rain" || kind === "storm"
       const cover = this.coverFor(weather, kind)
       const count = cloudLayerCount(kind, cover)
-      const open = !stormy && kind !== "overcast" && kind !== "fog" && kind !== "snow"
-      const sunProgress = open && weather.day ? (weather.sun ?? 0.55) : null
-      const moonProgress = open ? weather.moon : null
-      const celestial = celestialPositions(width, sunProgress, moonProgress)
+      const open = isOpenSky(kind)
+      const { celestial, sunProgress } = this.celestial(width, weather, kind)
 
-      if (!weather.day && open) this.drawStars(snapshot, width, cover, t)
+      if (!weather.day && open)
+        faded(snapshot, rest, () => this.drawStars(snapshot, width, cover, t))
+
+      snapshot.save()
+      snapshot.translate(point(0, (1 - rise) * riseHeight))
+      snapshot.push_opacity(glow)
 
       if (celestial.sun && sunProgress !== null) {
         const low = clamp(1 - Math.sin(clamp(sunProgress) * Math.PI) + weather.twilight * 0.4)
@@ -802,15 +876,23 @@ const Scene = GObject.registerClass(
           t,
         )
       }
+      snapshot.pop()
+      snapshot.restore()
 
-      if (count > 0) {
-        const rimLight = this.resolveRimLight(weather, celestial, t)
-        this.drawClouds(snapshot, width, height, weather, kind, count, rimLight, t)
-      }
+      this.drawClouds(snapshot, width, height, weather, kind, t)
 
-      if (stormy) this.drawRain(snapshot, width, height, weather, kind, t)
-      if (kind === "snow") this.drawSnow(snapshot, width, height, weather, t)
-      if (kind === "fog") this.drawFog(snapshot, width, height, weather.day, t)
+      faded(snapshot, rest, () => {
+        if (stormy) this.drawRain(snapshot, width, height, weather, kind, t)
+        if (kind === "snow") this.drawSnow(snapshot, width, height, weather, t)
+        if (kind === "fog") this.drawFog(snapshot, width, height, weather.day, t)
+      })
+    }
+
+    private celestial(width: number, weather: SceneWeather, kind: WeatherSceneKind) {
+      const open = isOpenSky(kind)
+      const sunProgress = open && weather.day ? (weather.sun ?? 0.55) : null
+      const moonProgress = open ? weather.moon : null
+      return { celestial: celestialPositions(width, sunProgress, moonProgress), sunProgress }
     }
 
     private resolveRimLight(
@@ -872,27 +954,17 @@ const Scene = GObject.registerClass(
       }
     }
 
-    private drawClouds(
-      snapshot: Gtk.Snapshot,
-      width: number,
-      height: number,
-      weather: SceneWeather,
-      kind: WeatherSceneKind,
-      count: number,
-      rimLight: RimLight | null,
-      t: number,
-    ) {
+    /** The clouds behind and in front, or nothing for a sky without any. */
+    private cloudLayers(width: number, weather: SceneWeather, kind: WeatherSceneKind) {
+      const t = this.cloudPhase
+      const count = cloudLayerCount(kind, this.coverFor(weather, kind))
+      if (count === 0) return null
       const paths = cumulusPaths()
       const palette = cloudPalette(kind, weather.day, weather.twilight)
-      const dense = kind === "overcast" || kind === "rain" || kind === "storm" || kind === "snow"
+      const dense = hasDenseClouds(kind)
       const drift = 2.6 + Math.min(weather.wind ?? 10, 60) * 0.1
       const span = width + 220
       const farCount = Math.ceil(count / 2)
-      const lightning =
-        kind === "storm" && this.tick !== undefined ? lightningPulse(t) : { intensity: 0, seed: 0 }
-
-      const heroHeight = Math.min(height, 360)
-      pushHorizontalHeroMask(snapshot, width, heroHeight, dense ? 0.24 : 0.18, dense ? 0.54 : 0.48)
 
       const collect = (start: number, end: number): CloudInstance[] => {
         const items: CloudInstance[] = []
@@ -916,11 +988,56 @@ const Scene = GObject.registerClass(
         return items
       }
 
-      const farClouds = collect(0, farCount)
-      const nearClouds = collect(farCount, count)
+      return {
+        far: collect(0, farCount),
+        near: collect(farCount, count),
+        rimLight: this.resolveRimLight(
+          weather,
+          this.celestial(width, weather, kind).celestial,
+          this.phase,
+        ),
+      }
+    }
 
-      if (rimLight) drawCloudRimHalos(snapshot, farClouds, rimLight, 4)
-      drawCloudBodies(snapshot, farClouds, 4, rimLight)
+    private drawClouds(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      height: number,
+      weather: SceneWeather,
+      kind: WeatherSceneKind,
+      t: number,
+    ) {
+      const stills = this.cloudStills
+      const layers = stills ? null : this.cloudLayers(width, weather, kind)
+      if (!stills && !layers) return
+      const dense = hasDenseClouds(kind)
+      pushHorizontalHeroMask(
+        snapshot,
+        width,
+        Math.min(height, heroDepth),
+        dense ? 0.24 : 0.18,
+        dense ? 0.54 : 0.48,
+      )
+      if (stills) {
+        // The far clouds come in from the left and the near ones from the right.
+        const { clouds } = this.entrance
+        const offset = (1 - clouds) * cloudTravel
+        drawStill(snapshot, stills.far, clamp(clouds * 2), -offset)
+        drawStill(snapshot, stills.near, clamp(clouds * 2), offset)
+      } else if (layers) this.drawLiveClouds(snapshot, width, layers, kind, t)
+      snapshot.pop()
+    }
+
+    private drawLiveClouds(
+      snapshot: Gtk.Snapshot,
+      width: number,
+      { far, near, rimLight }: NonNullable<ReturnType<typeof this.cloudLayers>>,
+      kind: WeatherSceneKind,
+      t: number,
+    ) {
+      const lightning =
+        kind === "storm" && this.tick !== undefined ? lightningPulse(t) : { intensity: 0, seed: 0 }
+      drawCloudLayer(snapshot, far, farBlur, rimLight)
 
       // Sheet lightning illuminates the storm deck from between the far and near cloud layers.
       if (lightning.intensity > 0.005) {
@@ -945,16 +1062,13 @@ const Scene = GObject.registerClass(
         )
       }
 
-      if (rimLight) drawCloudRimHalos(snapshot, nearClouds, rimLight, 1.7)
-      drawCloudBodies(snapshot, nearClouds, 1.7, rimLight)
+      drawCloudLayer(snapshot, near, nearBlur, rimLight)
 
       if (lightning.intensity > 0.005) {
         const fx = width * 0.7 + ((lightning.seed % 3) - 1) * 26
         const fy = 162 + (lightning.seed % 2) * 18
         ellipticalGlow(snapshot, fx, fy, 125, 48, color("#e2e9ff"), lightning.intensity * 0.28)
       }
-
-      snapshot.pop()
     }
 
     private drawRain(
@@ -1125,12 +1239,7 @@ export default function WeatherScene({
     accessible_role: Gtk.AccessibleRole.PRESENTATION,
   })
   const settings = Gtk.Settings.get_default()!
-  function animate() {
-    const reduced =
-      "gtk_interface_reduced_motion" in settings &&
-      settings.gtk_interface_reduced_motion === Gtk.ReducedMotion.REDUCE
-    scene.animate(active.peek() && settings.gtk_enable_animations && !reduced)
-  }
+  const animate = () => scene.animate(active.peek() && motionAllowed())
   const map = scene.connect("map", animate)
   const unmap = scene.connect("unmap", () => scene.animate(false))
   const animationSettings = settings.connect("notify::gtk-enable-animations", animate)
