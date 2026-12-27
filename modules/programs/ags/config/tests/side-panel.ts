@@ -1030,8 +1030,7 @@ app.start({
           return window.get_height() - bounds.get_y()
         }
         const place = fromBottom(outputSelector)
-        outputSelector.emit("clicked")
-        await wait(300)
+        const opening = await heightsDuring(() => outputSelector.emit("clicked"))
         const choices = widgets(outputList).filter((widget) => widget instanceof Gtk.Button)
         check(
           outputList.get_mapped() && choices.length === speakers.length - 1,
@@ -1041,8 +1040,13 @@ app.start({
           fromBottom(outputSelector) === place,
           "Opening the output list must not move the name away from the pointer",
         )
-        sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
-        await wait(300)
+        const closing = await heightsDuring(() =>
+          sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0),
+        )
+        check(
+          opening.length > 4 && closing.length > 4,
+          `The output list must move the rows above it smoothly: ${opening} and ${closing}`,
+        )
         check(
           panel.monitor.peek() !== null && !outputList.get_mapped(),
           "Escape must close the output list before the panel",

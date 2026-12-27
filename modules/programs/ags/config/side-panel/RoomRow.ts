@@ -18,9 +18,9 @@ function arrivingFrame(ms: number): RowFrame {
   return { room: glide(between(ms, 0, arrivingMs)), shown, x: 0, y: (shown - 1) * 6 }
 }
 
-function leavingFrame(ms: number): RowFrame {
+function leavingFrame(ms: number, slide: number): RowFrame {
   const shown = 1 - between(ms, 0, 75)
-  return { room: 1 - glide(between(ms, 25, leavingMs)), shown, x: (1 - shown) * 14, y: 0 }
+  return { room: 1 - glide(between(ms, 25, leavingMs)), shown, x: (1 - shown) * slide, y: 0 }
 }
 
 /**
@@ -32,6 +32,7 @@ const RoomRow = GObject.registerClass(
   class RoomRow extends Gtk.Widget {
     private child!: Gtk.Widget
     private gap = 0
+    private slide = 0
     private onSettled?: (present: boolean) => void
     private isPresent = true
     // An arrival that waits until the row is on screen.
@@ -46,17 +47,20 @@ const RoomRow = GObject.registerClass(
     setup({
       child,
       gap,
+      slide,
       state,
       onSettled,
     }: {
       child: Gtk.Widget
       gap: number
+      slide: number
       state: "present" | "absent" | "arriving"
       /** Called once the row has fully opened or closed. */
       onSettled?: (present: boolean) => void
     }) {
       this.child = child
       this.gap = gap
+      this.slide = slide
       this.onSettled = onSettled
       this.isPresent = state !== "absent"
       this.waiting = state === "arriving"
@@ -79,7 +83,7 @@ const RoomRow = GObject.registerClass(
     }
 
     private start(arriving: boolean) {
-      this.change = { arriving, frame: arriving ? arrivingFrame(0) : leavingFrame(0) }
+      this.change = { arriving, frame: arriving ? arrivingFrame(0) : leavingFrame(0, this.slide) }
       this.held = heightAround(this)
       this.held?.hold()
       this.motion.run(0, arriving ? arrivingMs : leavingMs)
@@ -88,7 +92,7 @@ const RoomRow = GObject.registerClass(
     private step(ms: number, done: boolean) {
       if (!this.change) return
       const { arriving } = this.change
-      this.change.frame = arriving ? arrivingFrame(ms) : leavingFrame(ms)
+      this.change.frame = arriving ? arrivingFrame(ms) : leavingFrame(ms, this.slide)
       if (done) {
         this.change = null
         this.child.set_child_visible(this.isPresent)
@@ -187,6 +191,7 @@ export function createRoomRow(
     gap,
     present,
     arriving = false,
+    slide = 14,
     onSettled,
   }: {
     /** The space to the next row. */
@@ -194,12 +199,14 @@ export function createRoomRow(
     present: Accessor<boolean>
     /** Whether a row that starts out present opens on screen instead of being there at once. */
     arriving?: boolean
+    /** How far the child slides to the right while the row closes. */
+    slide?: number
     onSettled?: (present: boolean) => void
   },
 ) {
   const row = new RoomRow()
   const state = !present.peek() ? "absent" : arriving ? "arriving" : "present"
-  row.setup({ child, gap, state, onSettled })
+  row.setup({ child, gap, slide, state, onSettled })
   createEffect(() => row.set_present(present()))
   onCleanup(() => row.teardown())
   return row

@@ -485,9 +485,6 @@ window.SidePanel {
       background: #{"alpha(@foreground, 0.05)"};
     }
   }
-  .output-list {
-    margin-bottom: 2px;
-  }
   button.output-selector {
     // Keeps the name in line with the headings of the other sections.
     margin-left: -6px;
