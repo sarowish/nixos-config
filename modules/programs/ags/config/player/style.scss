@@ -1,101 +1,131 @@
+@use "../styles/soft" as soft;
+
 window.Player {
+  // How long the colours take to change when another song starts.
+  $fade: 300ms;
+  $inset: 8px;
+
   padding: 0;
   margin: 0;
   background: transparent;
 
-  .player-content {
-    padding: 16px;
+  .player-card {
+    padding: $inset;
+    transition:
+      color $fade ease-out,
+      background-color $fade ease-out;
   }
   .cover {
-    border-radius: 9px;
+    border-radius: soft.inner-radius($inset);
     background: var(--inset);
+    transition: background-color $fade ease-out;
   }
   .missing-cover {
     font-family: "Nerd Fonts";
     font-size: 64px;
-    opacity: 0.5;
+    color: var(--pastel);
+  }
+
+  .details {
+    padding: 14px 8px 8px;
   }
   .title {
-    font-size: 16px;
+    font-size: 19px;
     font-weight: 600;
+    letter-spacing: -0.1px;
   }
   .artist {
-    font-size: 13px;
-    opacity: 0.8;
+    margin-top: 3px;
+    font-size: 14px;
+    color: var(--text-muted);
+    transition: color $fade ease-out;
   }
   .album {
-    font-size: 12px;
-    opacity: 0.55;
-  }
-  .times {
-    font-size: 10px;
-    opacity: 0.55;
+    margin-top: 2px;
+    font-size: 12.5px;
+    color: color-mix(in srgb, var(--text-muted) 72%, var(--surface));
+    transition: color $fade ease-out;
   }
 
-  button {
-    min-width: 34px;
-    min-height: 34px;
-    border-radius: 24px;
-    transition:
-      background-color 160ms ease-out,
-      opacity 160ms ease-out;
-
-    &:disabled {
-      opacity: 0.4;
-    }
+  .progress {
+    margin-top: 14px;
+    font-size: 11.5px;
+    font-feature-settings: "tnum";
+    color: var(--text-muted);
+    transition: color $fade ease-out;
   }
-  .transport image {
-    -gtk-icon-size: 20px;
-  }
-  .transport button:not(.play) {
-    opacity: 0.65;
-
-    &:hover,
-    &:focus-visible {
-      opacity: 1;
-    }
-  }
-  .transport .play {
-    min-width: 60px;
-    min-height: 44px;
-    color: var(--on-pastel);
-    background: var(--pastel);
-
-    &:hover,
-    &:focus-visible {
-      background: color-mix(in srgb, var(--pastel), #ffffff 18%);
-    }
-  }
-
   scale {
-    padding: 6px 0;
-    trough {
+    padding: 5px 0;
+
+    trough,
+    highlight {
       min-height: 6px;
+      margin: 0;
       border: none;
       border-radius: 3px;
+      transition: background-color $fade ease-out;
+    }
+    trough {
       background: var(--inset-strong);
     }
     highlight {
       background: var(--pastel);
-      border: none;
-      min-height: 6px;
-      border-radius: 3px;
     }
     slider {
-      min-width: 10px;
-      min-height: 10px;
-      margin: -2px;
+      min-width: 12px;
+      min-height: 12px;
+      margin: -3px;
       padding: 0;
-      background: var(--pastel);
       border: none;
+      border-radius: 6px;
+      background: var(--pastel);
       box-shadow: none;
       opacity: 0;
-      transition: opacity 120ms ease-out;
+      transition:
+        opacity 120ms ease-out,
+        background-color $fade ease-out;
     }
     &:hover slider,
     &:focus-visible slider,
     &:active slider {
       opacity: 1;
+    }
+  }
+
+  .transport {
+    margin-top: 14px;
+
+    image {
+      -gtk-icon-size: 20px;
+    }
+    button {
+      min-width: 52px;
+      min-height: 46px;
+      border-radius: 23px;
+      background: var(--inset);
+      transition:
+        color $fade ease-out,
+        background-color $fade ease-out,
+        opacity 160ms ease-out;
+
+      &:hover {
+        background: var(--inset-strong);
+        // Pointing at a button is answered faster than a new song.
+        transition-duration: 160ms;
+      }
+      &:disabled {
+        opacity: 0.4;
+      }
+    }
+    .play {
+      min-width: 96px;
+      border-radius: 16px;
+      color: var(--on-pastel);
+      background: var(--pastel);
+
+      &:hover {
+        background: color-mix(in srgb, var(--pastel), #ffffff 18%);
+      }
     }
   }
 }

@@ -2,8 +2,13 @@ import Gio from "gi://Gio?version=2.0"
 import GLib from "gi://GLib?version=2.0"
 import GdkPixbuf from "gi://GdkPixbuf?version=2.0"
 import { Gdk } from "ags/gtk4"
+import { pixbufColor } from "./image-color"
 
-export type MpdArt = { texture: Gdk.Texture }
+export type MpdArt = {
+  texture: Gdk.Texture
+  /** The colour that stands out the most in the cover, as hex. */
+  color: string
+}
 
 export async function loadMpdArt(
   file: string,
@@ -48,7 +53,7 @@ export async function loadMpdArt(
           },
         )
       })
-      return { texture: Gdk.Texture.new_for_pixbuf(pixbuf) }
+      return { texture: Gdk.Texture.new_for_pixbuf(pixbuf), color: pixbufColor(pixbuf) }
     } catch {
       // Covers are optional; try MPD's directory artwork after embedded artwork.
     }

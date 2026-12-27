@@ -49,8 +49,10 @@ export function createMpd() {
         if (current.file !== artFile) {
           artFile = current.file
           artRequest?.cancel()
-          setArt(null)
-          if (artFile) {
+          if (!artFile) setArt(null)
+          else {
+            // The previous cover stays until this one has loaded, so that the player's colours go
+            // straight from one to the other.
             const request = (artRequest = new Gio.Cancellable())
             void loadMpdArt(artFile, request).then((cover) => {
               if (!stopped && !request.is_cancelled()) setArt(cover)

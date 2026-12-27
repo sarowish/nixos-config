@@ -48,72 +48,68 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
   }
   onCleanup(cancelSeek)
 
+  const times = new Gtk.SizeGroup({ mode: Gtk.SizeGroupMode.HORIZONTAL })
+
   return (
     <box
-      class="player-card SoftCard"
+      class="player-card SoftCard vivid"
+      css={mpd.art((art) => (art ? `--tone: ${art.color};` : ""))}
       orientation={Gtk.Orientation.VERTICAL}
-      widthRequest={320}
       onUnmap={cancelSeek}
     >
-      <box class="player-content" orientation={Gtk.Orientation.VERTICAL}>
-        <overlay
-          widthRequest={288}
-          heightRequest={288}
-          overflow={Gtk.Overflow.HIDDEN}
-          class="cover"
-        >
-          <label label="󰝚" class="missing-cover" visible={mpd.art((art) => art === null)} />
-          <Gtk.Picture
-            $type="overlay"
-            canShrink
-            contentFit={Gtk.ContentFit.CONTAIN}
-            $={(picture) => createEffect(() => picture.set_paintable(mpd.art()?.texture ?? null))}
-          />
-        </overlay>
-        <box orientation={Gtk.Orientation.VERTICAL} spacing={2} marginTop={16}>
+      <overlay widthRequest={308} heightRequest={308} overflow={Gtk.Overflow.HIDDEN} class="cover">
+        <label label="󰝚" class="missing-cover" visible={mpd.art((art) => art === null)} />
+        <Gtk.Picture
+          $type="overlay"
+          canShrink
+          contentFit={Gtk.ContentFit.CONTAIN}
+          $={(picture) => createEffect(() => picture.set_paintable(mpd.art()?.texture ?? null))}
+        />
+      </overlay>
+      <box class="details" orientation={Gtk.Orientation.VERTICAL}>
+        <label
+          class="title"
+          xalign={0}
+          label={mpd.track((track) => track.title)}
+          ellipsize={Pango.EllipsizeMode.END}
+          wrap
+          wrapMode={Pango.WrapMode.WORD_CHAR}
+          lines={2}
+          maxWidthChars={1}
+          hexpand
+          tooltipText={mpd.track((track) => track.title)}
+        />
+        <label
+          class="artist"
+          xalign={0}
+          label={mpd.track((track) => track.artist)}
+          visible={mpd.track((track) => track.artist !== "")}
+          ellipsize={Pango.EllipsizeMode.END}
+          tooltipText={mpd.track((track) => track.artist)}
+        />
+        <label
+          class="album"
+          xalign={0}
+          label={mpd.track((track) => track.album)}
+          visible={mpd.track((track) => track.album !== "")}
+          ellipsize={Pango.EllipsizeMode.END}
+          tooltipText={mpd.track((track) => track.album)}
+        />
+        <box class="progress" spacing={10}>
+          {/* Both times have the same width, so that the bar doesn't move when one gets longer. */}
           <label
-            class="title"
             xalign={0}
-            label={mpd.track((track) => track.title)}
-            ellipsize={Pango.EllipsizeMode.END}
-            wrap
-            wrapMode={Pango.WrapMode.WORD_CHAR}
-            lines={2}
-            maxWidthChars={28}
-            marginBottom={4}
-            tooltipText={mpd.track((track) => track.title)}
+            label={mpd.position(formatTime)}
+            $={(label: Gtk.Label) => times.add_widget(label)}
           />
-          <label
-            class="artist"
-            xalign={0}
-            label={mpd.track((track) => track.artist)}
-            ellipsize={Pango.EllipsizeMode.END}
-            maxWidthChars={28}
-            tooltipText={mpd.track((track) => track.artist)}
-          />
-          <label
-            class="album"
-            xalign={0}
-            label={mpd.track((track) => track.album)}
-            ellipsize={Pango.EllipsizeMode.END}
-            maxWidthChars={28}
-            tooltipText={mpd.track((track) => track.album)}
-          />
-        </box>
-        <box orientation={Gtk.Orientation.VERTICAL} marginTop={12}>
           {scale}
-          <centerbox class="times">
-            <label $type="start" label={mpd.position(formatTime)} />
-            <label $type="end" label={mpd.track((track) => formatTime(track.duration))} />
-          </centerbox>
+          <label
+            xalign={1}
+            label={mpd.track((track) => formatTime(track.duration))}
+            $={(label: Gtk.Label) => times.add_widget(label)}
+          />
         </box>
-        <box
-          class="transport"
-          halign={Gtk.Align.CENTER}
-          spacing={20}
-          marginTop={14}
-          sensitive={mpd.available}
-        >
+        <box class="transport" halign={Gtk.Align.CENTER} spacing={10} sensitive={mpd.available}>
           <button tooltipText="Previous" onClicked={() => void mpd.command("cdprev")}>
             <image iconName="media-skip-backward-symbolic" />
           </button>
