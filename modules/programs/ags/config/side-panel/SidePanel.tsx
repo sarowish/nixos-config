@@ -186,6 +186,8 @@ export function createSidePanel({
   })
   keys.connect("key-pressed", (_keys, key) => {
     if (key !== Gdk.KEY_Escape) return false
+    // An open menu closes itself first.
+    if (window.get_focus()?.get_ancestor(Gtk.Popover.$gtype)) return false
     if (miredControls.cancelEdit() || audioControls.cancel() || quickActions.cancel()) return true
     close()
     return true

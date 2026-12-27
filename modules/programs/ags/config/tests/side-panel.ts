@@ -744,6 +744,19 @@ app.start({
           `Choosing a forecast measurement widened the panel to ${window.get_width()}`,
         )
       }
+      const measurementMenu = widgets(weatherPage).find(
+        (widget) => widget.has_css_class("trend-metric-menu") && widget.get_parent()?.get_mapped(),
+      ) as Gtk.Popover
+      measurementMenu.popup()
+      await wait(200)
+      check(measurementMenu.get_mapped(), "The menu with more measurements did not open")
+      sidePanelKeys().emit("key-pressed", Gdk.KEY_Escape, 0, 0)
+      check(
+        panel.monitor.peek() !== null,
+        "Escape must reach an open menu instead of closing the panel",
+      )
+      measurementMenu.popdown()
+      await wait(200)
       precipitationChoice.emit("clicked")
       await wait(40)
       const frame = widgetFrame(plot, window)
