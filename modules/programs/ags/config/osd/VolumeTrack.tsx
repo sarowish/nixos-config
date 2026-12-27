@@ -1,45 +1,42 @@
-import { createComputed, createEffect, createState, onCleanup } from "ags"
+import { createComputed, createEffect, createState, onCleanup, This, type Accessor } from "ags"
 import { Gtk } from "ags/gtk4"
 import Cairo from "cairo"
 import GLib from "gi://GLib?version=2.0"
 import type { createVolumeOsd } from "../services/volume-osd"
+import { FillLayer } from "./FillLayer"
 
 const MAX_VOLUME = 1.5
-export const TRACK_HEIGHT = 350
-const MIN_FILL_HEIGHT = 48
+const TRACK_HEIGHT = 338
 const ICON_HEIGHT = 30
 const ICON_TOP_INSET = 8
+const GAP = 8
+const PERCENTAGE_HEIGHT = 20
 const VOLUME_DURATION_US = 280_000
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
 }
 
-export default function VolumeTrack({
+type VolumeOsd = ReturnType<typeof createVolumeOsd>
+
+/** The icon with the percentage below it, near the top of the fill. */
+function Reading({
   volumeOsd,
+  fillHeight,
 }: {
-  volumeOsd: ReturnType<typeof createVolumeOsd>
+  volumeOsd: VolumeOsd
+  fillHeight: Accessor<number>
 }) {
-  const targetVolume = createComputed(() =>
-    volumeOsd.mute() ? 0 : clamp(volumeOsd.volume(), 0, MAX_VOLUME),
+  // They stay at the bottom while the fill is too short for them.
+  const percentageOffset = fillHeight.as((height) =>
+    Math.max(GAP, height - ICON_TOP_INSET - ICON_HEIGHT - GAP - PERCENTAGE_HEIGHT),
   )
-  const [animatedVolume, setAnimatedVolume] = createState(targetVolume())
-  const fillHeight = animatedVolume.as((volume) =>
-    Math.max(MIN_FILL_HEIGHT, Math.round(clamp(volume, 0, 1) * TRACK_HEIGHT)),
-  )
-  const overflowHeight = animatedVolume.as((volume) =>
-    Math.round(clamp((volume - 1) / (MAX_VOLUME - 1), 0, 1) * TRACK_HEIGHT),
-  )
-  const iconOffset = fillHeight.as((height) => height - ICON_HEIGHT - ICON_TOP_INSET)
-  const percentageHeight = iconOffset.as((height) => Math.max(0, height - 8))
-  const showPercentage = createComputed(() => !volumeOsd.mute() && percentageHeight() >= 32)
   const percentage = createComputed(() => `${Math.round(volumeOsd.volume() * 100)}%`)
 
   const icon = new Gtk.DrawingArea({
     css_classes: ["volume-icon"],
     height_request: ICON_HEIGHT,
     hexpand: true,
-    valign: Gtk.Align.END,
   })
   let muted = volumeOsd.mute()
   let iconVolume = volumeOsd.volume()
@@ -90,7 +87,50 @@ export default function VolumeTrack({
     iconVolume = volumeOsd.volume()
     icon.queue_draw()
   })
-  createEffect(() => icon.set_margin_bottom(iconOffset()))
+
+  return (
+    <box
+      orientation={Gtk.Orientation.VERTICAL}
+      spacing={GAP}
+      valign={Gtk.Align.END}
+      marginBottom={percentageOffset}
+    >
+      {icon}
+      <label class="percentage" label={percentage} heightRequest={PERCENTAGE_HEIGHT} />
+    </box>
+  )
+}
+
+function createFillLayer(child: Gtk.Widget, level: Accessor<number>) {
+  const layer = new FillLayer()
+  layer.setup(child)
+  createEffect(() => layer.set_level(level()))
+  onCleanup(() => layer.teardown())
+  return layer
+}
+
+export default function VolumeTrack({ volumeOsd }: { volumeOsd: VolumeOsd }) {
+  const targetVolume = createComputed(() => clamp(volumeOsd.volume(), 0, MAX_VOLUME))
+  const [animatedVolume, setAnimatedVolume] = createState(targetVolume())
+  const fillHeight = animatedVolume.as((volume) => Math.round(clamp(volume, 0, 1) * TRACK_HEIGHT))
+  const overflowHeight = animatedVolume.as((volume) =>
+    Math.round(clamp((volume - 1) / (MAX_VOLUME - 1), 0, 1) * TRACK_HEIGHT),
+  )
+  // The fill has a second reading in the opposite colour, exactly over the one behind it. That way
+  // each part of the reading has the right colour, wherever the fill ends.
+  const fill = createFillLayer(
+    (
+      <overlay class="fill">
+        <box />
+        <This
+          this={createFillLayer((<box class="overflow" />) as Gtk.Box, overflowHeight)}
+          $type="overlay"
+        />
+        <Reading $type="overlay" volumeOsd={volumeOsd} fillHeight={fillHeight} />
+      </overlay>
+    ) as Gtk.Overlay,
+    fillHeight,
+  )
 
   return (
     <box
@@ -130,43 +170,14 @@ export default function VolumeTrack({
       }}
     >
       <overlay
-        class="track"
+        class={volumeOsd.mute.as((mute) => (mute ? "track muted" : "track"))}
         widthRequest={48}
         heightRequest={TRACK_HEIGHT}
         overflow={Gtk.Overflow.HIDDEN}
       >
         <box />
-        <box
-          $type="overlay"
-          class="fill"
-          heightRequest={fillHeight}
-          halign={Gtk.Align.FILL}
-          valign={Gtk.Align.END}
-        />
-        <box
-          $type="overlay"
-          class="overflow"
-          heightRequest={overflowHeight}
-          halign={Gtk.Align.FILL}
-          valign={Gtk.Align.END}
-        />
-        <box $type="overlay" halign={Gtk.Align.FILL} valign={Gtk.Align.FILL}>
-          {icon}
-        </box>
-        <box
-          $type="overlay"
-          heightRequest={percentageHeight}
-          halign={Gtk.Align.FILL}
-          valign={Gtk.Align.END}
-          homogeneous
-        >
-          <label
-            class="percentage"
-            label={percentage}
-            visible={showPercentage}
-            valign={Gtk.Align.START}
-          />
-        </box>
+        <Reading $type="overlay" volumeOsd={volumeOsd} fillHeight={fillHeight} />
+        <This this={fill} $type="overlay" />
       </overlay>
     </box>
   ) as Gtk.Box

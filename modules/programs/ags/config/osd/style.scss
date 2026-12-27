@@ -1,3 +1,5 @@
+@use "../styles/soft" as soft;
+
 window.VolumeOsd,
 window.VolumePopover {
   background: transparent;
@@ -16,29 +18,46 @@ window.VolumePopover {
     font-size: 15px;
   }
 
+  $inset: 6px;
+
+  .track-edge {
+    padding: $inset;
+  }
+
+  // The icon and the percentage take the colour of the part that they are in.
   .track {
-    border-radius: inherit;
+    border-radius: soft.inner-radius($inset);
+    color: var(--pastel);
+    transition: color 160ms ease-out;
   }
 
   .fill {
-    border-radius: 20px;
+    color: var(--on-pastel);
     background: var(--pastel);
+    transition: 160ms ease-out;
+    transition-property: color, background-color;
   }
 
   .overflow {
-    border-radius: 20px;
     background: color-mix(in srgb, var(--pastel), #ffffff 55%);
+    transition: background-color 160ms ease-out;
   }
 
-  .volume-icon {
-    color: var(--on-pastel);
-    background: transparent;
+  .muted {
+    color: color-mix(in srgb, var(--text) 55%, var(--surface));
+
+    .fill {
+      color: color-mix(in srgb, var(--text) 85%, var(--surface));
+      background: color-mix(in srgb, var(--text) 22%, var(--surface));
+    }
+    .overflow {
+      background: color-mix(in srgb, var(--text) 36%, var(--surface));
+    }
   }
 
   .percentage {
-    color: var(--on-pastel);
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 600;
     font-feature-settings: "tnum";
   }
 }
