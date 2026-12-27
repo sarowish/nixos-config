@@ -1,6 +1,7 @@
 import GLib from "gi://GLib?version=2.0"
 import {
   wait,
+  settle,
   check,
   popupCard,
   stillCount,
@@ -19,7 +20,7 @@ export async function replacement({ service, window }: NotificationFixture) {
     { closeFirst: true, delay: 85 },
   ]) {
     const keeper = await notify("Unrelated notification", 0, 0)
-    await wait(250)
+    await settle()
     const keeperCard = popupCard(window)
     const older = await notify(
       "Previous conversation message",
@@ -35,7 +36,7 @@ export async function replacement({ service, window }: NotificationFixture) {
         ? "Older content with enough words to fill the compact preview. ".repeat(8)
         : "Message",
     )
-    await wait(250)
+    await settle()
     const outgoing = popupCard(window)
     const [, original] = outgoing.compute_bounds(window)
     const [, keeperBounds] = keeperCard.compute_bounds(window)
@@ -49,7 +50,7 @@ export async function replacement({ service, window }: NotificationFixture) {
       movedSibling ||= sibling.get_y() !== keeperBounds.get_y()
       if (outgoing.get_mapped()) {
         const [placed, position] = outgoing.compute_bounds(window)
-        if (placed && position.get_y() !== original.get_y()) shifted = true
+        if (placed && Math.abs(position.get_y() - original.get_y()) > 0.1) shifted = true
       }
       return GLib.SOURCE_CONTINUE
     })
@@ -82,7 +83,7 @@ export async function replacement({ service, window }: NotificationFixture) {
       !service.snapshot.peek().history.some((entry) => entry.id === older),
       "Visual replacement must still honor the client's close request",
     )
-    await wait(220)
+    await settle()
     check(stillCount(window) === 0, "The outgoing frame must disappear after the crossfade")
     if (closeFirst)
       check(
@@ -91,6 +92,6 @@ export async function replacement({ service, window }: NotificationFixture) {
       )
     service.dismiss(newer)
     service.dismiss(keeper)
-    await wait(250)
+    await settle()
   }
 }

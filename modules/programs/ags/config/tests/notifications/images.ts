@@ -4,6 +4,7 @@ import { Gtk } from "ags/gtk4"
 import { createNotificationImages } from "../../services/notification-images"
 import {
   wait,
+  settle,
   check,
   widgets,
   motionController,
@@ -23,7 +24,7 @@ export async function images({ service, window, historyWindow }: NotificationFix
     ["default", "Open"],
     "Long attachment description ".repeat(12),
   )
-  await wait(250)
+  await settle()
   const image = widgets(window).find(
     (widget) => widget.has_css_class("notification-image") && widget.visible,
   ) as Gtk.Image
@@ -69,7 +70,7 @@ export async function images({ service, window, historyWindow }: NotificationFix
   ) as Gtk.Label
   check(body.lines === -1, "Expanding content must still reveal the full notification text")
   service.dismiss(imageId)
-  await wait(250)
+  await settle()
   check(
     GLib.file_test(attachment, GLib.FileTest.EXISTS),
     "Cleanup must never delete an app-owned image",
@@ -90,7 +91,7 @@ export async function images({ service, window, historyWindow }: NotificationFix
   const cached = service.snapshot.peek().history.find((entry) => entry.id === rawId)!.image
   check(GLib.file_test(cached, GLib.FileTest.EXISTS), "A referenced cached image was removed")
   service.dismiss(rawId)
-  await wait(300)
+  await settle()
   check(
     !GLib.file_test(cached, GLib.FileTest.EXISTS),
     "Generated images must be released after the fade",

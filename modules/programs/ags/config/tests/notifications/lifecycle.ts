@@ -3,6 +3,7 @@ import Notifd from "gi://AstalNotifd?version=0.1"
 import { Gtk } from "ags/gtk4"
 import {
   wait,
+  settle,
   check,
   widgets,
   motionController,
@@ -14,7 +15,7 @@ import {
 
 export async function lifecycle({ service, popups, window, historyWindow }: NotificationFixture) {
   // Let the renderer initialize before starting the timed hover scenario.
-  const arrivalOffsets: number[] = []
+  const arrivals: { left: number; right: number; top: number }[] = []
   let disconnectArrival: (() => void) | undefined
   const id = await notify("First message", 0, 0)
   await wait(30)
@@ -27,19 +28,27 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   if (window.visible && slot && arrivingCard && clock) {
     const painted = clock.connect_after("after-paint", () => {
       const [placed, bounds] = arrivingCard.compute_bounds(slot)
-      if (placed) arrivalOffsets.push(bounds.get_x())
+      if (placed)
+        arrivals.push({
+          left: bounds.get_x(),
+          right: bounds.get_x() + bounds.get_width(),
+          top: bounds.get_y(),
+        })
     })
     disconnectArrival = () => clock.disconnect(painted)
   }
-  await wait(240)
+  await wait(300)
   disconnectArrival?.()
   check(service.snapshot.peek().popups.length === 1, "D-Bus notification did not reach the popup")
   const firstCard = widgets(window).find((widget) => widget.has_css_class("NotificationCard"))!
   const settledSlot = list.get_first_child()!
   const [, settledBounds] = firstCard.compute_bounds(settledSlot)
   check(
-    arrivalOffsets.some((x) => x > 0) && settledBounds.get_x() === 0,
-    `New popup arrival must slide in from the right (xs: ${arrivalOffsets.join(",")}, settledX: ${settledBounds.get_x()})`,
+    arrivals.some(({ left }) => left > 1) &&
+      arrivals.every(({ right, top }) => Math.abs(right - 320) < 0.1 && Math.abs(top) < 0.1) &&
+      settledBounds.get_x() === 0 &&
+      settledBounds.get_width() === 320,
+    `A new popup must grow from its top right corner: ${JSON.stringify(arrivals)}`,
   )
   const motion = motionController(firstCard)
   await notify("First message", id, 1000)
@@ -61,7 +70,7 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   const replacement = await notify("A very long replacement title ".repeat(8), id, 0)
   check(replacement === id, "Updating an active handle must retain its notification ID")
   check(service.snapshot.peek().history.length === 1, "Replacement duplicated history")
-  await wait(250)
+  await settle()
   check(
     firstCard.get_mapped() && stillCount(window) === 0,
     "A replacement during fade must restore the live card",
@@ -136,23 +145,28 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     Notifd.get_default().get_notifications().length === 0,
     "Transient notification leaked in the daemon",
   )
-  // Dismissing a notification mid-entrance must freeze the slide and hide cleanly.
+  // A popup that is still leaving would give its place to the next one.
+  await settle()
+  // Dismissing a notification mid-entrance must stop its growth and hide cleanly.
   const aborted = await notify("Dismissed mid-entrance", 0, 0)
   await wait(50)
   const abortedSlot = list.get_first_child()!
   const abortedChild = abortedSlot.get_first_child()!
   const [, dismissBounds] = abortedChild.compute_bounds(abortedSlot)
-  const xAtDismiss = dismissBounds.get_x()
-  let advancedAfterDismiss = false
+  const widthAtDismiss = dismissBounds.get_width()
+  let grewAfterDismiss = false
   const observeDismiss = window.add_tick_callback(() => {
     const [placed, bounds] = abortedChild.compute_bounds(abortedSlot)
-    if (placed && bounds.get_x() < xAtDismiss) advancedAfterDismiss = true
+    if (placed && bounds.get_width() > widthAtDismiss) grewAfterDismiss = true
     return GLib.SOURCE_CONTINUE
   })
   service.dismiss(aborted)
-  await wait(240)
+  await settle()
   window.remove_tick_callback(observeDismiss)
-  check(!advancedAfterDismiss, "Dismissing a popup mid-entrance must stop advancing its slide")
+  check(
+    widthAtDismiss < 320 && !grewAfterDismiss,
+    "Dismissing a popup mid-entrance must stop its growth",
+  )
   check(!window.visible, "A popup dismissed mid-entrance must still hide after fading out")
 
   // Respect gtk-enable-animations = false on arrival.
@@ -168,11 +182,11 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     )!
     const [, instantBounds] = instantCard.compute_bounds(instantSlot)
     check(
-      window.visible && instantBounds.get_x() === 0,
+      window.visible && instantBounds.get_x() === 0 && instantBounds.get_width() === 320,
       "Disabling gtk-enable-animations must skip the popup arrival animation",
     )
     service.dismiss(instant)
-    await wait(240)
+    await settle()
   } finally {
     settings.gtk_enable_animations = previousAnimations
   }

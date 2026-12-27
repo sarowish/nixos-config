@@ -1,11 +1,12 @@
 import { Gtk } from "ags/gtk4"
 import GObject from "gi://GObject?version=2.0"
 import Gsk from "gi://Gsk?version=4.0"
-import { between, easeOut } from "../side-panel/easing"
+import { between, easeOut, mix } from "../side-panel/easing"
 import { Motion } from "../side-panel/Motion"
 import { drawStill, point, type Still } from "../side-panel/still"
-import { CardPicture, shadowRoom } from "../widgets/PopupFrame"
-import { arrivingMs, changingMs, leavingMs, slotFrame, type SlotFrame } from "./popup-motion"
+import { CardPicture } from "../widgets/PopupFrame"
+import { arrivingMs } from "../widgets/popup-motion"
+import { changingMs, leavingMs, slotFrame, type SlotFrame } from "./popup-motion"
 
 /** A popup as it was last drawn, to change it into the next one. */
 export type Departure = { still: Still; height: number; frame: SlotFrame }
@@ -22,6 +23,7 @@ export const PopupSlot = GObject.registerClass(
     private gap = 0
     private width = 0
     private started = false
+    private departing = false
     private arrived = 0
     private left = 0
     private changed = 0
@@ -66,7 +68,8 @@ export const PopupSlot = GObject.registerClass(
 
     /** Fades the card out as it was last drawn, whatever happens to it from here on. */
     leave() {
-      if (this.still) return
+      if (this.departing) return
+      this.departing = true
       this.arriving.stop()
       this.still = this.picture.take()
       this.can_target = false
@@ -75,8 +78,10 @@ export const PopupSlot = GObject.registerClass(
 
     /** Brings a card back that was leaving. */
     revive() {
+      if (!this.departing) return
+      this.departing = false
       this.can_target = true
-      if (this.still) this.leaving.turn(0)
+      this.leaving.turn(0)
       if (this.started && this.arrived < arrivingMs) this.arriving.turn(arrivingMs)
     }
 
@@ -93,7 +98,20 @@ export const PopupSlot = GObject.registerClass(
     }
 
     private frame() {
-      return slotFrame(this.arrived, this.left, this.pushing)
+      const frame = slotFrame(this.arrived, this.left, {
+        pushing: this.pushing,
+        // Only a popup with others below it has a gap. The last one keeps its room, because the
+        // window would cut it off as it shrinks.
+        closing: this.gap > 0,
+      })
+      if (!this.previous) return frame
+      // The previous popup may already have given up some of its room.
+      return { ...frame, room: mix(this.previous.frame.room, frame.room, this.change()) }
+    }
+
+    /** How far the previous popup has changed into this one, from 0 to 1. */
+    private change() {
+      return easeOut(between(this.changed, 0, changingMs))
     }
 
     private refresh() {
@@ -102,9 +120,12 @@ export const PopupSlot = GObject.registerClass(
       this.onResize()
     }
 
-    private place({ away }: SlotFrame) {
-      // The way in starts beyond the edge of the screen, with the shadow.
-      return new Gsk.Transform().translate(point(away * (this.width + shadowRoom.x), 0))
+    private place({ scale }: SlotFrame) {
+      // The top right corner stays in place.
+      return new Gsk.Transform()
+        .translate(point(this.width, 0))!
+        .scale(scale, scale)!
+        .translate(point(-this.width, 0))
     }
 
     vfunc_map() {
@@ -148,8 +169,7 @@ export const PopupSlot = GObject.registerClass(
       }
       if (!this.previous) return
       const { still, frame: last } = this.previous
-      const gone = easeOut(between(this.changed, 0, changingMs))
-      this.draw(snapshot, still, last, last.opacity * (1 - gone))
+      this.draw(snapshot, still, last, last.opacity * (1 - this.change()))
     }
 
     private draw(snapshot: Gtk.Snapshot, still: Still, frame: SlotFrame, opacity: number) {

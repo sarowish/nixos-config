@@ -2,6 +2,7 @@ import GLib from "gi://GLib?version=2.0"
 import { Gtk } from "ags/gtk4"
 import {
   wait,
+  settle,
   check,
   widgets,
   clickPopup,
@@ -13,7 +14,7 @@ import {
 export async function content({ service, popups, window }: NotificationFixture) {
   const musicHints = { transient: new GLib.Variant("b", true) }
   const music = await notify("Stopped", 0, 0, musicHints, [], "")
-  await wait(250)
+  await settle()
   const stoppedHeight = window.get_height()
   const musicCard = widgets(window).find((widget) => widget.has_css_class("NotificationCard"))!
   const artwork = widgets(musicCard).find((widget) => widget.has_css_class("notification-artwork"))!
@@ -38,7 +39,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
     [],
     "Artist with a long name\nAlbum with a long name",
   )
-  await wait(250)
+  await settle()
   check(
     window.get_height() > stoppedHeight,
     "Replacing stopped with music taller than its thumbnail must grow the popup",
@@ -54,7 +55,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
     "A short music notification must fit without scrolling",
   )
   await notify("Stopped", music, 0, musicHints, [], "")
-  await wait(250)
+  await settle()
   check(
     window.get_height() === stoppedHeight,
     "Replacing music with stopped must shrink the popup again",
@@ -68,7 +69,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
     [],
     "Artist — Album",
   )
-  await wait(250)
+  await settle()
   const [, rapidBounds] = musicCard.compute_bounds(window)
   check(
     rapidBounds.get_y() + rapidBounds.get_height() <= window.get_height() &&
@@ -83,7 +84,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
     [],
     "Album information\n".repeat(300),
   )
-  await wait(250)
+  await settle()
   const musicBody = widgets(musicCard).find((widget) =>
     widget.has_css_class("notification-body"),
   ) as Gtk.Label
@@ -106,7 +107,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
   musicToggle.grab_focus()
   clickPopup(musicCard, musicToggle)
   musicToggle.emit("clicked")
-  await wait(250)
+  await settle()
   const musicLess = popupButton(musicCard, "notification-collapse")
   check(
     service.snapshot.peek().popups.some((entry) => entry.id === music) &&
@@ -156,7 +157,7 @@ export async function content({ service, popups, window }: NotificationFixture) 
   )
   musicContent.emit("clicked")
   await notify("Stopped", music, 0, musicHints, [], "")
-  await wait(250)
+  await settle()
   check(
     window.get_height() === stoppedHeight,
     "Collapsing and replacing long content must reclaim the popup height",
@@ -167,5 +168,5 @@ export async function content({ service, popups, window }: NotificationFixture) 
   )
   check(musicBody.lines === 2, "Replacement content must start collapsed again")
   service.dismiss(music)
-  await wait(250)
+  await settle()
 }

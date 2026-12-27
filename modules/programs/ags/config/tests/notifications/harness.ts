@@ -11,6 +11,8 @@ import { createNotificationPopups } from "../../notifications/NotificationPopups
 import { NotificationSection } from "../../notifications/NotificationHistory"
 
 export const wait = (ms: number) => new Promise<void>((resolve) => timeout(ms, resolve))
+/** Waits until popups that arrive, leave or change have finished doing so. */
+export const settle = () => wait(420)
 export function check(condition: unknown, message: string) {
   if (!condition) throw new Error(message)
 }

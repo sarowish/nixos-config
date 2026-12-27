@@ -1,6 +1,6 @@
 import { Gtk } from "ags/gtk4"
 import {
-  wait,
+  settle,
   check,
   widgets,
   clickPopup,
@@ -19,13 +19,13 @@ export async function popupActions({ service, window }: NotificationFixture) {
   }
   try {
     const plain = await notify("Click anywhere to dismiss", 0, 0, {}, [], "Plain notification")
-    await wait(250)
+    await settle()
     clickPopup(popupCard(window))
     check(
       !service.snapshot.peek().popups.some((entry) => entry.id === plain),
       "Clicking an actionless popup background must dismiss it",
     )
-    await wait(250)
+    await settle()
 
     const clickable = await notify("Actionful popup", 0, 0, {}, [
       "first",
@@ -35,7 +35,7 @@ export async function popupActions({ service, window }: NotificationFixture) {
       "other",
       "Other",
     ])
-    await wait(250)
+    await settle()
     const clickableCard = popupCard(window)
     const contentButton = popupButton(clickableCard, "notification-content")
     const dismissButton = popupButton(clickableCard, "notification-dismiss")
@@ -67,7 +67,7 @@ export async function popupActions({ service, window }: NotificationFixture) {
       ["first", "First"],
       "Long message content ".repeat(15),
     )
-    await wait(250)
+    await settle()
     check(
       popupButton(clickableCard, "notification-expand").get_mapped(),
       "Long content needs Show more",
@@ -85,7 +85,7 @@ export async function popupActions({ service, window }: NotificationFixture) {
       "default",
       "Open",
     ])
-    await wait(250)
+    await settle()
     clickPopup(clickableCard)
     check(
       invoked.length === 3 && invoked[2].action === "second",
@@ -110,12 +110,12 @@ export async function popupActions({ service, window }: NotificationFixture) {
         !service.snapshot.peek().history.some((entry) => entry.id === clickable),
       "The dismiss button must remove the popup without invoking an action",
     )
-    await wait(250)
+    await settle()
     const changing = await notify("Actions removed", 0, 0)
-    await wait(250)
+    await settle()
     const changingCard = popupCard(window)
     await notify("Actions removed", changing, 0, {}, [], "Now dismissible by clicking")
-    await wait(250)
+    await settle()
     check(
       !popupButton(changingCard, "notification-dismiss").get_mapped(),
       "Removing actions on replacement must hide the dismiss button",

@@ -3,6 +3,7 @@ import GLib from "gi://GLib?version=2.0"
 import { Gtk } from "ags/gtk4"
 import {
   wait,
+  settle,
   check,
   widgets,
   popupButton,
@@ -21,7 +22,7 @@ export async function stack({ service, window }: NotificationFixture) {
     Array.from({ length: 8 }, (_, index) => [`action-${index}`, `Action ${index + 1}`]).flat(),
     "Long notification content ".repeat(12),
   )
-  await wait(250)
+  await settle()
   const remainingCard = widgets(window).find(
     (widget) => widget.has_css_class("NotificationCard") && widget.get_mapped(),
   )!
@@ -52,7 +53,7 @@ export async function stack({ service, window }: NotificationFixture) {
     "Wrapped actions must align with the text column instead of starting under the artwork",
   )
   const siblingPositions: number[] = []
-  const incomingOffsets: number[] = []
+  const incomingEdges: { left: number; right: number }[] = []
   let regressed = false
   const observePrepend = window.add_tick_callback(() => {
     const [ok, bounds] = remainingCard.compute_bounds(window)
@@ -66,14 +67,19 @@ export async function stack({ service, window }: NotificationFixture) {
       (widget) =>
         widget.has_css_class("NotificationCard") && widget !== remainingCard && widget.get_mapped(),
     )
-    if (arriving) {
+    // A new card has no place yet before its first frame.
+    if (arriving && arriving.get_width() > 0) {
       const [placed, arrivingBounds] = arriving.compute_bounds(window)
-      if (placed) incomingOffsets.push(arrivingBounds.get_x())
+      if (placed)
+        incomingEdges.push({
+          left: arrivingBounds.get_x(),
+          right: arrivingBounds.get_x() + arrivingBounds.get_width(),
+        })
     }
     return GLib.SOURCE_CONTINUE
   })
   const leaving = await notify("Closing above another popup", 0, 0)
-  await wait(260)
+  await wait(320)
   window.remove_tick_callback(observePrepend)
   const [placed, before] = remainingCard.compute_bounds(window)
   check(placed, "The remaining card has no popup position")
@@ -85,13 +91,16 @@ export async function stack({ service, window }: NotificationFixture) {
   check(
     !regressed &&
       siblingPositions.some((y) => y > siblingPositions[0] && y < before.get_y()) &&
-      incomingOffsets.some((x) => x > before.get_x()) &&
+      incomingEdges.some(({ left }) => left > before.get_x() + 1) &&
+      incomingEdges.every(
+        ({ right }) => Math.abs(right - before.get_x() - before.get_width()) < 0.1,
+      ) &&
       leavingBounds.get_x() === before.get_x() &&
       Math.abs(before.get_y() - leavingBounds.get_y() - leavingBounds.get_height() - 10) <= 1,
-    `Prepending a popup must slide in from the right while smoothly gliding lower cards down (xs: ${incomingOffsets.slice(0, 10).join(",")}, ys: ${siblingPositions.slice(0, 12).join(",")}, final: ${before.get_y()}, topHeight: ${leavingBounds.get_height()})`,
+    `A new popup must grow from its right edge while lower cards smoothly glide down (edges: ${JSON.stringify(incomingEdges.slice(0, 10))}, ys: ${siblingPositions.slice(0, 12).join(",")}, final: ${before.get_y()}, topHeight: ${leavingBounds.get_height()})`,
   )
   await notify("Many actions", remaining, 0, {}, ["default", "Open"], "Updated action status")
-  await wait(250)
+  await settle()
   const [, updated] = remainingCard.compute_bounds(window)
   check(
     updated.get_y() === before.get_y(),
@@ -103,25 +112,34 @@ export async function stack({ service, window }: NotificationFixture) {
     ),
     "Keeping a popup in place must still update its content",
   )
+  const rising: number[] = []
+  const observeGap = window.add_tick_callback(() => {
+    const [ok, bounds] = remainingCard.compute_bounds(window)
+    if (ok) rising.push(bounds.get_y())
+    return GLib.SOURCE_CONTINUE
+  })
   service.dismiss(leaving)
   await wait(40)
   const [, during] = remainingCard.compute_bounds(window)
   check(
     during.get_y() === before.get_y(),
-    `A closing card must keep its stack position throughout its fade: ${before.get_y()} -> ${during.get_y()}`,
+    `The gap must wait for a notification that replaces the closed one: ${before.get_y()} -> ${during.get_y()}`,
   )
-  await wait(220)
-  const [, after] = remainingCard.compute_bounds(window)
+  await settle()
+  window.remove_tick_callback(observeGap)
+  const goal = leavingBounds.get_y()
   check(
-    after.get_y() < before.get_y(),
-    "The stack must reclaim the closed card's space after fading",
+    rising.at(-1) === goal &&
+      rising.every((y, index) => index === 0 || y <= rising[index - 1]) &&
+      rising.filter((y) => y > goal && y < before.get_y()).length >= 3,
+    `Lower cards must glide up into the closed card's place: ${rising.join(",")}`,
   )
   const appName = widgets(remainingCard).find((widget) => widget.has_css_class("notification-app"))!
   check(!appName.get_mapped(), "An app's icon must take the place of its name")
   const title = widgets(remainingCard).find((widget) => widget.has_css_class("notification-title"))!
   const [, withIcon] = title.compute_bounds(remainingCard)
   await notify("Text only", remaining, 0, {}, ["default", "Open"], "No artwork supplied", "")
-  await wait(250)
+  await settle()
   const [, withoutIcon] = title.compute_bounds(remainingCard)
   check(
     !artwork.get_mapped() && withoutIcon.get_x() < withIcon.get_x(),
@@ -134,7 +152,7 @@ export async function stack({ service, window }: NotificationFixture) {
     "Removing artwork must move the actions and text together without leaving a footer indent",
   )
   await notify("Real app icon", remaining, 0, {}, [], "An app-supplied icon")
-  await wait(250)
+  await settle()
   check(artwork.get_mapped(), "An app-supplied icon must still appear")
   await notify(
     "Album artwork",
@@ -145,7 +163,7 @@ export async function stack({ service, window }: NotificationFixture) {
     "An image without an app icon",
     "",
   )
-  await wait(250)
+  await settle()
   check(
     artwork.get_mapped() &&
       widgets(artwork).some(
@@ -154,7 +172,7 @@ export async function stack({ service, window }: NotificationFixture) {
     "An attachment must still appear without an app icon",
   )
   await notify("Text only again", remaining, 0, {}, [], "Artwork removed by replacement", "")
-  await wait(250)
+  await settle()
   check(!artwork.get_mapped(), "Removing artwork on replacement must hide the icon column again")
   check(
     !popupButton(remainingCard, "notification-dismiss").get_mapped(),
@@ -165,5 +183,5 @@ export async function stack({ service, window }: NotificationFixture) {
     !service.snapshot.peek().history.some((entry) => entry.id === remaining),
     "Clicking actionless popup text must dismiss it from history",
   )
-  await wait(250)
+  await settle()
 }

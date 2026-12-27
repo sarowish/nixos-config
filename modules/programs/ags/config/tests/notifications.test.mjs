@@ -6,9 +6,13 @@ import { notificationMarkup } from "../services/notification-markup.ts"
 
 const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) =>
-    nextResolve(specifier.endsWith("/strongest-color") ? `${specifier}.ts` : specifier, context),
+    nextResolve(
+      /\/(strongest-color|easing|popup-motion)$/.test(specifier) ? `${specifier}.ts` : specifier,
+      context,
+    ),
 })
 const { cardColor } = await import("../notifications/card-color.ts")
+const { leavingMs, slotFrame } = await import("../notifications/popup-motion.ts")
 hooks.deregister()
 
 function fixture() {
@@ -309,4 +313,21 @@ test("a card takes the colour of the app's icon, and a grey icon leaves the acce
   assert.equal(cardColor("#2f80ed", "#e2323c"), "#2f80ed")
   assert.equal(cardColor("#989898", "#e2323c"), null)
   assert.equal(cardColor(undefined, "#e2323c"), "#e2323c")
+})
+
+test("the gap of a closed popup waits for the one that replaces it, and is gone at the end", () => {
+  const room = (left) => slotFrame(1000, left, { pushing: true, closing: true }).room
+  // Vesktop sends the next notification up to 85ms after it closes the old one.
+  assert.equal(room(85), 1)
+  assert.equal(room(leavingMs), 0)
+})
+
+test("a popup that is dismissed while it arrives never pushes the others further away", () => {
+  let previous = slotFrame(60, 0, { pushing: true, closing: true }).room
+  assert.ok(previous > 0 && previous < 1)
+  for (let left = 10; left <= leavingMs; left += 10) {
+    const { room } = slotFrame(60, left, { pushing: true, closing: true })
+    assert.ok(room <= previous)
+    previous = room
+  }
 })
