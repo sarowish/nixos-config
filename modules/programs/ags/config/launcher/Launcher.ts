@@ -28,9 +28,11 @@ const CARD_RADIUS = 24
 export function createLauncher({
   initialCss,
   focusedOutput,
+  windowAppIds,
 }: {
   initialCss: string
   focusedOutput: () => string | undefined
+  windowAppIds: () => string[]
 }) {
   const applications = createApplications()
   const [open, setOpen] = createState(false)
@@ -38,6 +40,7 @@ export function createLauncher({
   let targetMonitor: Gdk.Monitor | null = null
   let matches: LauncherMatch[] = []
   let matchById = new Map<string, LauncherMatch>()
+  let openIds = new Set<string>()
   let focusIdleId: number | undefined
 
   const entry = new Gtk.Entry({
@@ -115,6 +118,7 @@ export function createLauncher({
     row.add_controller(click)
     row.append(rail)
     row.append(textBox)
+    row.append(new Gtk.Box({ valign: Gtk.Align.CENTER, css_classes: ["launcher-open"] }))
     item.child = row
   })
 
@@ -125,7 +129,8 @@ export function createLauncher({
     const row = item.child as Gtk.Box | null
     if (!match || !row) return
 
-    const textBox = row.get_last_child() as Gtk.Box
+    const openDot = row.get_last_child() as Gtk.Box
+    const textBox = openDot.get_prev_sibling() as Gtk.Box
     const nameLabel = textBox.get_first_child() as Gtk.Label
     const subtitleLabel = textBox.get_last_child() as Gtk.Label
 
@@ -139,6 +144,7 @@ export function createLauncher({
       subtitleLabel.set_markup("")
       subtitleLabel.visible = false
     }
+    openDot.visible = openIds.has(match.app.id)
     repaint()
   })
 
@@ -394,6 +400,7 @@ export function createLauncher({
     card.width_request = Math.min(CARD_WIDTH, screen.width - 80)
     body.height_request = Math.min(LIST_HEIGHT, Math.max(280, screen.height - 160))
     applications.refresh()
+    openIds = applications.openIds(windowAppIds())
     if (entry.text) entry.text = ""
     updateResults()
     setOpen(true)

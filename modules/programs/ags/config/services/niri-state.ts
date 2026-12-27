@@ -17,6 +17,7 @@ export interface NiriWindowLayout {
 
 export interface NiriWindow {
   id: number
+  app_id: string | null
   workspace_id: number | null
   is_focused: boolean
   is_floating: boolean

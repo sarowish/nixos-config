@@ -9,11 +9,13 @@ import {
   buildLaunchCommand,
   executableBasename,
   expandDesktopExec,
+  openEntryIds,
   parseLaunchHistory,
   rankApplications,
   recordLaunch,
   serializeLaunchHistory,
   type AppEntry,
+  type AppIdentity,
   type LaunchHistory,
   type LauncherMatch,
 } from "./launcher-state"
@@ -22,6 +24,7 @@ export function createApplications() {
   const stateDirectory = `${GLib.get_user_state_dir()}/ags`
   const statePath = `${stateDirectory}/launcher.json`
   let entries: AppEntry[] = []
+  let identities: AppIdentity[] = []
   let desktopInfos = new Map<string, GioUnix.DesktopAppInfo>()
   let history: LaunchHistory = loadHistory()
 
@@ -46,12 +49,19 @@ export function createApplications() {
     const seen = new Set<string>()
     const nextEntries: AppEntry[] = []
     const nextInfos = new Map<string, GioUnix.DesktopAppInfo>()
+    const nextIdentities: AppIdentity[] = []
 
     for (const info of Gio.AppInfo.get_all()) {
-      if (!(info instanceof GioUnix.DesktopAppInfo) || !info.should_show()) continue
+      if (!(info instanceof GioUnix.DesktopAppInfo)) continue
       const id = info.get_id()
       if (!id || seen.has(id)) continue
       seen.add(id)
+
+      const shown = info.should_show()
+      const executable = executableBasename(info.get_executable() ?? "")
+      const windowClass = info.get_startup_wm_class() ?? ""
+      nextIdentities.push({ id, windowClass, executable, shown })
+      if (!shown) continue
 
       const name = (info.get_display_name() || info.get_name() || id).trim()
       const genericName = info.get_generic_name() ?? ""
@@ -67,7 +77,7 @@ export function createApplications() {
         genericName,
         comment,
         keywords: info.get_keywords() ?? [],
-        executable: executableBasename(info.get_executable() ?? ""),
+        executable,
         exec,
         icon: info.get_string("Icon") ?? "",
         desktopPath: info.get_filename() ?? "",
@@ -78,6 +88,12 @@ export function createApplications() {
 
     entries = nextEntries
     desktopInfos = nextInfos
+    identities = nextIdentities
+  }
+
+  /** The ids of the entries that have a window. */
+  function openIds(windowAppIds: readonly string[]) {
+    return openEntryIds(identities, windowAppIds)
   }
 
   function search(query: string, now = Date.now()): LauncherMatch[] {
@@ -132,6 +148,7 @@ export function createApplications() {
   return {
     refresh,
     search,
+    openIds,
     launch,
   }
 }

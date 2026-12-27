@@ -36,6 +36,7 @@ app.start({
           { id: 30, column: 2, row: 1, height: 1080 },
         ].map(({ id, column, row, height }) => ({
           id,
+          app_id: "test",
           workspace_id: 1,
           is_focused: id === 10,
           is_floating: false,

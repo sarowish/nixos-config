@@ -167,6 +167,14 @@ window.Launcher {
     color: var(--text-muted);
   }
 
+  .launcher-open {
+    min-width: 6px;
+    min-height: 6px;
+    margin-left: 4px;
+    border-radius: 3px;
+    background: var(--pastel);
+  }
+
   .launcher-empty {
     font-size: 14px;
     color: var(--text-muted);

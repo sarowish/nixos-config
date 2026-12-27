@@ -131,6 +131,8 @@ app.start({
         createLauncher({
           initialCss: currentCss,
           focusedOutput,
+          windowAppIds: () =>
+            services.niri.state.peek().windows.flatMap(({ app_id }) => app_id ?? []),
         }),
       ))
       instance.toggle(monitor)

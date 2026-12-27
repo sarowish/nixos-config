@@ -9,6 +9,7 @@ import {
   frecencyScore,
   fuzzyMatch,
   highlightMarkup,
+  openEntryIds,
   pageSelection,
   parseLaunchHistory,
   rankApplications,
@@ -232,6 +233,34 @@ test("buildLaunchCommand creates a transient app.slice service with optional pat
       "--flag",
     ],
   )
+})
+
+test("openEntryIds links windows to the entries that they belong to", () => {
+  const app = (id, executable, { windowClass = "", shown = true } = {}) => ({
+    id,
+    windowClass,
+    executable,
+    shown,
+  })
+  const apps = [
+    app("foot.desktop", "foot"),
+    // Starts the same program as Foot, but Foot's windows name Foot itself.
+    app("foot-server.desktop", "foot"),
+    app("org.openrgb.OpenRGB.desktop", "openrgb", { windowClass: "openrgb" }),
+    app("vesktop.desktop", "vesktop", { windowClass: "Vesktop" }),
+    app("t3code.desktop", "t3code-desktop", { windowClass: "t3code" }),
+    app("com.t3tools.T3Code.desktop", "t3code-desktop", { shown: false }),
+    app("broken.desktop", ""),
+    app("hidden.desktop", "", { shown: false }),
+  ]
+  const open = (...windows) => [...openEntryIds(apps, windows)]
+
+  assert.deepEqual(open("foot", "foot"), ["foot.desktop"])
+  assert.deepEqual(open("OpenRGB"), ["org.openrgb.OpenRGB.desktop"])
+  assert.deepEqual(open("vesktop"), ["vesktop.desktop"])
+  assert.deepEqual(open("com.t3tools.T3Code"), ["t3code.desktop"])
+  // An empty app id or executable links nothing.
+  assert.deepEqual(open("", "hidden", "unknown"), [])
 })
 
 test("extractAccentColor reads the last @define-color accent declaration", () => {

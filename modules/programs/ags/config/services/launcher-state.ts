@@ -579,6 +579,40 @@ export function buildLaunchCommand({
   return command
 }
 
+/** What links a desktop entry to its windows. */
+export interface AppIdentity {
+  id: string
+  /** The entry's `StartupWMClass`, or "". */
+  windowClass: string
+  executable: string
+  /** Whether the launcher lists the entry. */
+  shown: boolean
+}
+
+/**
+ * The ids of the listed entries that have a window. A window belongs to the entry that its app id
+ * names. Some apps name a hidden entry, such as T3 Code. Those windows belong to the listed entries
+ * that start the same program.
+ */
+export function openEntryIds(
+  apps: readonly AppIdentity[],
+  windowAppIds: readonly string[],
+): Set<string> {
+  const open = new Set<string>()
+  for (const appId of new Set(windowAppIds.map((id) => id.toLowerCase()).filter(Boolean))) {
+    const named = apps.filter(
+      ({ id, windowClass }) =>
+        id.toLowerCase() === `${appId}.desktop` || windowClass.toLowerCase() === appId,
+    )
+    const executables = named.map(({ executable }) => executable).filter(Boolean)
+    const listed = named.some(({ shown }) => shown)
+      ? named
+      : apps.filter(({ executable }) => executables.includes(executable))
+    for (const { id, shown } of listed) if (shown) open.add(id)
+  }
+  return open
+}
+
 export function stepSelection(current: number, delta: number, count: number): number {
   if (count <= 0) return -1
   if (current < 0 || current >= count) return delta >= 0 ? 0 : count - 1
