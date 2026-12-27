@@ -16,12 +16,13 @@ $opacity: 100%;
 // A widget has to derive the shades itself, or be inside one that does: a widget that only sets
 // `--tone` keeps the shades of its parent.
 @mixin shades(
+  $base: "@background",
   $tint: 11%,
   $text: #f2eef5 92%,
   $muted:
     "color-mix(in srgb, color-mix(in srgb, #d9e0ee, var(--tone, @accent) 34%) 80%, transparent)"
 ) {
-  --surface: color-mix(in srgb, @background, var(--tone, @accent) #{$tint});
+  --surface: color-mix(in srgb, #{$base}, var(--tone, @accent) #{$tint});
   --pastel: color-mix(in srgb, var(--tone, @accent), #ffffff 42%);
   --on-pastel: color-mix(in srgb, var(--tone, @accent) 18%, #120b14);
   --inset: color-mix(in srgb, var(--pastel) 13%, var(--surface));
@@ -30,7 +31,7 @@ $opacity: 100%;
   --text-muted: #{$muted};
 }
 
-@mixin surface($radius: $card-radius) {
+@mixin surface($radius: $card-radius, $opacity: $opacity) {
   color: var(--text);
   background: color-mix(in srgb, var(--surface) #{$opacity}, transparent);
   border: none;

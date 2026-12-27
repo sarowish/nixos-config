@@ -23,7 +23,7 @@ layer-rule {
 }
 
 layer-rule {
-    match namespace="^ags-(side-panel|launcher|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
+    match namespace="^ags-(side-panel|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
     geometry-corner-radius 20
     shadow {
         on
@@ -37,9 +37,18 @@ layer-rule {
     }
 }
 
-// The side panel requests its blur itself, so that it can fade without leaving a blurred area.
+// The launcher draws its own shadow, in room around its card that must not be blurred.
 layer-rule {
-    match namespace="^ags-(launcher|wallpaper-(picker|preview-controls|color-picker|preview-background))$"
+    match namespace="^ags-launcher$"
+    background-effect {
+        xray false
+    }
+}
+
+// The side panel and the launcher request their blur themselves, so that they can fade without
+// leaving a blurred area.
+layer-rule {
+    match namespace="^ags-wallpaper-(picker|preview-controls|color-picker|preview-background)$"
     background-effect {
         blur true
     }

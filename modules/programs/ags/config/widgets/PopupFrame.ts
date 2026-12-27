@@ -1,7 +1,7 @@
 import { Gtk } from "ags/gtk4"
 import GObject from "gi://GObject?version=2.0"
 import Gsk from "gi://Gsk?version=4.0"
-import type { PopupFrame as Frame } from "./popup-motion"
+import type { Growth, PopupFrame as Frame } from "./popup-motion"
 import { drawStill, point, rect, renderStill, type Still } from "../side-panel/still"
 
 /**
@@ -43,16 +43,18 @@ export class CardPicture {
   }
 }
 
-/** Surrounds a card with room for its shadow, and grows or shrinks it from its bottom edge. */
+/** Surrounds a card with room for its shadow, and grows or shrinks it from one edge. */
 export const PopupFrame = GObject.registerClass(
   class PopupFrame extends Gtk.Widget {
     private card!: Gtk.Widget
     private picture!: CardPicture
+    private edge: Growth["edge"] = "bottom"
     private frame: Frame = { scale: 1, drop: 0, opacity: 1, reach: 1 }
     private still: Still | null = null
 
-    setup(card: Gtk.Widget) {
+    setup(card: Gtk.Widget, edge: Growth["edge"]) {
       this.card = card
+      this.edge = edge
       this.picture = new CardPicture(card)
       card.set_parent(this)
     }
@@ -84,10 +86,11 @@ export const PopupFrame = GObject.registerClass(
     private place() {
       const { scale, drop } = this.frame
       const { width, height } = this.picture
+      const fixed = this.edge === "bottom" ? height : 0
       return new Gsk.Transform()
-        .translate(point(shadowRoom.x + width / 2, shadowRoom.top + height + drop))!
+        .translate(point(shadowRoom.x + width / 2, shadowRoom.top + fixed + drop))!
         .scale(scale, scale)!
-        .translate(point(-width / 2, -height))
+        .translate(point(-width / 2, -fixed))
     }
 
     vfunc_get_request_mode() {

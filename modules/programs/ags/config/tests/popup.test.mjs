@@ -7,7 +7,8 @@ const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) =>
     nextResolve(specifier.endsWith("/easing") ? `${specifier}.ts` : specifier, context),
 })
-const { arrivingMs, leavingMs, popupFrame } = await import("../widgets/popup-motion.ts")
+const { arrivingMs, fromBottom, fromTop, leavingMs, popupFrame } =
+  await import("../widgets/popup-motion.ts")
 hooks.deregister()
 
 test("the player's left edge stays fixed when the MPD section changes width", () => {
@@ -54,17 +55,23 @@ test("centered popups stay within the screen edges", () => {
 })
 
 test("an open popup rests at exactly its own size and place, and a closed one can't be seen", () => {
-  assert.deepEqual(popupFrame(arrivingMs, 0), { scale: 1, drop: 0, opacity: 1, reach: 1 })
-  assert.equal(popupFrame(0, 0).opacity, 0)
-  assert.equal(popupFrame(arrivingMs, leavingMs).opacity, 0)
+  for (const growth of [fromBottom, fromTop]) {
+    const open = popupFrame(arrivingMs, 0, growth)
+    // Adding 0 turns the -0 of a popup that comes from above into 0.
+    assert.deepEqual({ ...open, drop: open.drop + 0 }, { scale: 1, drop: 0, opacity: 1, reach: 1 })
+    assert.equal(popupFrame(0, 0, growth).opacity, 0)
+    assert.equal(popupFrame(arrivingMs, leavingMs, growth).opacity, 0)
+  }
 })
 
 test("a popup that closes while it opens never grows or gets more opaque", () => {
-  let previous = popupFrame(60, 0)
-  for (let left = 10; left <= leavingMs; left += 10) {
-    const frame = popupFrame(60, left)
-    assert.ok(frame.scale <= previous.scale)
-    assert.ok(frame.opacity <= previous.opacity)
-    previous = frame
+  for (const growth of [fromBottom, fromTop]) {
+    let previous = popupFrame(60, 0, growth)
+    for (let left = 10; left <= leavingMs; left += 10) {
+      const frame = popupFrame(60, left, growth)
+      assert.ok(frame.scale <= previous.scale)
+      assert.ok(frame.opacity <= previous.opacity)
+      previous = frame
+    }
   }
 })

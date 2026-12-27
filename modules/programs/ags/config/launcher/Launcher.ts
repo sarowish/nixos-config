@@ -12,13 +12,17 @@ import {
   stepSelection,
   type LauncherMatch,
 } from "../services/launcher-state"
+import { BlurBehind } from "../side-panel/BlurBehind"
 import PopupWindow from "../widgets/PopupWindow"
+import { fromTop } from "../widgets/popup-motion"
 import { repaintOnChange } from "../widgets/repaint"
 
 const VISIBLE_ROWS = 9
 const CARD_WIDTH = 520
-// 9 rows (50px + 2px spacing) + 16px vertical list padding.
-const LIST_HEIGHT = 484
+// 9 rows of 52px + 12px below the list.
+const LIST_HEIGHT = 480
+// The corners of the card in launcher/style.scss.
+const CARD_RADIUS = 24
 
 export function createLauncher({
   initialCss,
@@ -85,7 +89,7 @@ export function createLauncher({
       orientation: Gtk.Orientation.VERTICAL,
       hexpand: true,
       valign: Gtk.Align.CENTER,
-      spacing: 2,
+      spacing: 1,
       css_classes: ["launcher-row-text"],
     })
     textBox.append(nameLabel)
@@ -93,7 +97,7 @@ export function createLauncher({
 
     const row = new Gtk.Box({
       orientation: Gtk.Orientation.HORIZONTAL,
-      spacing: 11,
+      spacing: 10,
       css_classes: ["launcher-row"],
     })
     const click = new Gtk.GestureClick({ button: Gdk.BUTTON_PRIMARY })
@@ -180,6 +184,8 @@ export function createLauncher({
   })
   card.append(header)
   card.append(body)
+  const blurred = new BlurBehind()
+  blurred.setup(card, CARD_RADIUS)
   const repaint = repaintOnChange(card)
   const vadjustment = scroll.get_vadjustment()
   const scrolled = vadjustment.connect("value-changed", () => repaint())
@@ -348,18 +354,20 @@ export function createLauncher({
     className: "Launcher",
     open,
     onClose: close,
-    child: card,
-    place(width, height, progress) {
+    child: blurred,
+    motion: "grow",
+    growth: fromTop,
+    place(width, height) {
       const monitors = app.get_monitors()
       const monitor =
         targetMonitor && monitors.includes(targetMonitor) ? targetMonitor : resolveMonitor()
       if (!monitor) return
       const screen = monitor.get_geometry()
       const x = Math.round((screen.width - width) / 2)
-      const yBase = Math.round(
+      const y = Math.round(
         Math.max(16, Math.min(screen.height - height - 16, screen.height * 0.23)),
       )
-      return { monitor, x, y: yBase - 8 * (1 - progress) }
+      return { monitor, x, y }
     },
   })
 
@@ -409,6 +417,7 @@ export function createLauncher({
     entry.disconnect(changed)
     factory.disconnect(setup)
     factory.disconnect(bind)
+    blurred.teardown()
   })
 
   return {

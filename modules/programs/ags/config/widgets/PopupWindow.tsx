@@ -5,7 +5,7 @@ import Cairo from "cairo"
 import Graphene from "gi://Graphene?version=1.0"
 import { popupPlacement, type Rectangle } from "./popup-placement"
 import { PopupFrame, shadowRoom } from "./PopupFrame"
-import { arrivingMs, leavingMs, popupFrame } from "./popup-motion"
+import { arrivingMs, fromBottom, leavingMs, popupFrame, type Growth } from "./popup-motion"
 import { registerOverlay } from "./overlays"
 
 const maxFrameStep = 24_000
@@ -72,6 +72,7 @@ export default function PopupWindow({
   onVisibilityChanged,
   onOpenSettled,
   motion = "fade",
+  growth = fromBottom,
   duration = 180,
   closeDuration = duration,
   size,
@@ -90,11 +91,12 @@ export default function PopupWindow({
   onVisibilityChanged?: (visible: boolean) => void
   onOpenSettled?: () => void
   // How the card appears and disappears:
-  // - "grow" scales it from its bottom edge, for popups that open above the bar.
+  // - "grow" scales it from one of its edges, as `growth` says.
   // - "slide" only moves it, along the path that `place` gives.
   // - "fade" also moves it along that path. The compositor draws the shadow and the blur of these.
   // The cards of the first two draw their own shadow, in room that the window adds around them.
   motion?: "grow" | "slide" | "fade"
+  growth?: Growth
   // For "slide" and "fade".
   duration?: number
   closeDuration?: number
@@ -122,7 +124,7 @@ export default function PopupWindow({
   let cardHeight = 0
   let cancelHandoff: (() => void) | undefined
   const frame = motion === "fade" ? null : new PopupFrame()
-  frame?.setup(child)
+  frame?.setup(child, growth.edge)
   const room = frame ? shadowRoom : { x: 0, top: 0, bottom: 0 }
   const closingCard = new Gtk.Picture({ visible: false, can_target: false })
   const backdropContent = new Gtk.Fixed()
@@ -347,7 +349,7 @@ export default function PopupWindow({
     closingCard.set_visible(false)
     closingCard.paintable = null
     window.opacity = 1
-    if (motion === "grow") frame?.show_frame(popupFrame(arrived, left))
+    if (motion === "grow") frame?.show_frame(popupFrame(arrived, left, growth))
     updateInput()
     if (!shown) {
       shown = true
@@ -382,7 +384,7 @@ export default function PopupWindow({
       finishClose()
       return false
     }
-    const next = popupFrame(arrived, left)
+    const next = popupFrame(arrived, left, growth)
     progress = next.reach
     frame?.show_frame(next)
     if (target) {
@@ -433,7 +435,7 @@ export default function PopupWindow({
       elapsedUs = 0
       lastFrame = 0
       window.opacity = handoff ? progress : 1
-      if (motion === "grow") frame?.show_frame(popupFrame(arrived, left))
+      if (motion === "grow") frame?.show_frame(popupFrame(arrived, left, growth))
       frame?.thaw()
       updateInput()
       if (!shown) {
