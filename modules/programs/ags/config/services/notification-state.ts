@@ -45,12 +45,13 @@ export class NotificationState {
 
   receive(data: NotificationData, now: number) {
     const duration = data.timeout < 0 ? (data.critical ? 0 : 5000) : data.timeout
+    const onScreen = this.entries.get(data.id)?.popup ?? false
     const entry: NotificationEntry = {
       ...data,
       sequence: ++this.sequence,
       deadline: duration > 0 ? now + duration : Infinity,
       hovered: this.entries.get(data.id)?.hovered ?? false,
-      popup: data.critical || (!this.dnd && !this.expanded),
+      popup: data.critical || (!this.dnd && (!this.expanded || onScreen)),
       history: !data.transient,
     }
     this.entries.set(entry.id, entry)
@@ -148,19 +149,16 @@ export class NotificationState {
   setDnd(value: boolean) {
     if (this.dnd === value) return
     this.dnd = value
-    this.suppress()
-  }
-
-  setExpanded(value: boolean) {
-    if (this.expanded === value) return
-    this.expanded = value
-    this.suppress()
-  }
-
-  private suppress() {
-    if (this.dnd || this.expanded)
-      for (const entry of this.entries.values()) if (!entry.critical) this.hide(entry)
+    if (value) for (const entry of this.entries.values()) if (!entry.critical) this.hide(entry)
     this.publish()
+  }
+
+  /**
+   * Sets whether the panel lists the notifications. New ordinary ones don't pop up as well then,
+   * but those already on screen stay for the rest of their time.
+   */
+  setExpanded(value: boolean) {
+    this.expanded = value
   }
 }
 

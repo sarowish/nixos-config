@@ -124,11 +124,11 @@ test("only the latest three ordinary popups remain; critical popups consume no s
   )
 })
 
-test("DND and expanded history silence ordinary popups without discarding eligible messages", () => {
+test("DND and the list in the panel silence new ordinary popups without discarding messages", () => {
   for (const suppress of ["setDnd", "setExpanded"]) {
     const f = fixture()
-    f.send(1)
     f.state[suppress](true)
+    f.send(1)
     f.send(2)
     f.send(3, { critical: true })
     f.send(4, { transient: true })
@@ -147,6 +147,31 @@ test("DND and expanded history silence ordinary popups without discarding eligib
       [3],
     )
   }
+})
+
+test("DND hides the popups on screen, except critical ones", () => {
+  const f = fixture()
+  f.send(1)
+  f.send(2, { critical: true })
+  f.state.setDnd(true)
+  assert.deepEqual(
+    f.snapshot.popups.map((entry) => entry.id),
+    [2],
+  )
+})
+
+test("popups on screen stay for their time when the panel lists them, and still update", () => {
+  const f = fixture()
+  f.send(1)
+  f.state.setExpanded(true)
+  f.send(2)
+  f.send(1, { body: "Updated", timeout: 3000 }, 1000)
+  assert.deepEqual(
+    f.snapshot.popups.map((entry) => [entry.id, entry.body]),
+    [[1, "Updated"]],
+  )
+  f.state.expire(4000)
+  assert.deepEqual(f.snapshot.popups, [])
 })
 
 test("new arrivals do not remove the hovered popup or exceed the ordinary limit", () => {
