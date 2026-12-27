@@ -2,19 +2,10 @@ import { createBinding, createComputed, createEffect, createState, For } from "a
 import { Gtk } from "ags/gtk4"
 import Wp from "gi://AstalWp?version=0.1"
 import Pango from "gi://Pango?version=1.0"
-import { outputIcon } from "./output-icon"
+import { createCurrentOutput, iconOf } from "../services/audio-output"
+import { outputName } from "../services/audio-output-state"
 import { createRoomRow } from "./RoomRow"
 import VolumeSlider from "./VolumeSlider"
-
-// PipeWire's short name for a device, or its full description when there is no short name or
-// another output has the same one.
-function outputName(output: Wp.Endpoint, outputs: Wp.Endpoint[]) {
-  const nick = output.get_pw_property("node.nick")
-  const shared = outputs.some(
-    (other) => other.id !== output.id && other.get_pw_property("node.nick") === nick,
-  )
-  return (!shared && nick) || output.description || "Audio output"
-}
 
 /** The volume of the current output. Its name opens a list of the other ones above it. */
 export function createAudioControls() {
@@ -28,10 +19,7 @@ export function createAudioControls() {
   const outputs = createComputed(() => [...(speakers() ?? [])].sort((a, b) => a.id - b.id))
   const available = outputs((value) => value.length > 0)
   const multiple = outputs((value) => value.length > 1)
-  const heading = createComputed(() => {
-    const current = outputs().find((output) => output.id === currentId())
-    return current ? outputName(current, outputs()) : "Sound"
-  })
+  const heading = createCurrentOutput(audio)((output) => output?.name ?? "Sound")
 
   const others = createComputed(() => outputs().filter((output) => output.id !== currentId()))
   const [choosing, setChoosing] = createState(false)
@@ -64,13 +52,7 @@ export function createAudioControls() {
             }}
           >
             <box spacing={10}>
-              <image
-                iconName={createBinding(
-                  output,
-                  "route",
-                )((route) => outputIcon(output.device?.form_factor ?? null, route?.name ?? null))}
-                pixelSize={16}
-              />
+              <image iconName={iconOf(output)} pixelSize={16} />
               <label
                 xalign={0}
                 hexpand

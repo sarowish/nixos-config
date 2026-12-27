@@ -25,6 +25,7 @@ const mockSources = {
       get_default: () => globalThis.volumeOsdFixture.wp,
     }
   `,
+  "./audio-output": "export const createCurrentOutput = () => () => null",
   "gi://GLib?version=2.0": `
     export default { get_monotonic_time: () => globalThis.volumeOsdFixture.now }
   `,
@@ -61,7 +62,6 @@ beforeEach(() => {
       set mute(value) {
         fixture.muteRequests.push(value)
       },
-      description: "Speakers",
       get volume() {
         return currentVolume
       },
@@ -130,7 +130,6 @@ test("initial audio notifications stay silent until WirePlumber is ready", () =>
   const osd = createVolumeOsd()
 
   fixture.update("id", 1)
-  fixture.update("description", "Speakers")
   fixture.update("volume", 0.5)
   fixture.update("mute", true)
   assert.equal(osd.visible(), false)
@@ -334,13 +333,11 @@ test("a new bar output switch shows only the output and preserves that choice wh
   osd.selectSpeakerFromBar(endpoint(2), "HDMI-A-1")
   assert.deepEqual(fixture.sinkRequests, [2])
   assert.equal(osd.visible(), false)
-  fixture.update("description", "Headphones")
   fixture.update("id", 2)
   fixture.update("volume", 0.9)
   fixture.update("mute", true)
   assert.equal(osd.mode(), "sink-only")
   assert.equal(osd.barOutput(), "HDMI-A-1")
-  assert.equal(osd.description(), "Headphones")
 
   osd.selectSpeakerFromBar(endpoint(3), "DP-1")
   fixture.update("id", 3)

@@ -13,17 +13,19 @@ export default function SinkPanel({
     <box
       class="sink-panel SoftCard"
       visible={visible ?? volumeOsd.mode.as((mode) => mode !== "volume")}
-      orientation={Gtk.Orientation.VERTICAL}
       valign={Gtk.Align.CENTER}
-      spacing={6}
-      widthRequest={190}
+      spacing={11}
     >
-      <label class="sink-icon" label="󰓃" />
+      <image
+        class="sink-icon"
+        iconName={volumeOsd.output.as((output) => output?.icon ?? "audio-speakers-symbolic")}
+        pixelSize={20}
+      />
       <label
         class="sink-name"
-        label={volumeOsd.description.as((description) => description ?? "Unknown output")}
+        label={volumeOsd.output.as((output) => output?.name ?? "Unknown output")}
         ellipsize={Pango.EllipsizeMode.END}
-        maxWidthChars={22}
+        maxWidthChars={40}
         singleLineMode
       />
     </box>

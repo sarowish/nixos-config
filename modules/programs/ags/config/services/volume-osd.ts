@@ -2,6 +2,7 @@ import { createBinding, createState, onCleanup } from "ags"
 import { timeout, type Timer } from "ags/time"
 import Wp from "gi://AstalWp?version=0.1"
 import GLib from "gi://GLib?version=2.0"
+import { createCurrentOutput } from "./audio-output"
 
 const VOLUME_VISIBLE_FOR_MS = 2000
 const SINK_VISIBLE_FOR_MS = 2000
@@ -23,7 +24,7 @@ export function createVolumeOsd() {
   const speaker = wp.audio.default_speaker
   const volume = createBinding(speaker, "volume")
   const mute = createBinding(speaker, "mute")
-  const description = createBinding(speaker, "description")
+  const output = createCurrentOutput(wp.audio)
   const [visible, setVisible] = createState(false)
   const [mode, setMode] = createState<VolumeOsdMode>("volume")
   const [barOutput, setBarOutput] = createState<string | null>(null)
@@ -144,7 +145,7 @@ export function createVolumeOsd() {
     mode,
     volume,
     mute,
-    description,
+    output,
     barOutput,
     setPanelVisible(visible: boolean) {
       panelVisible = visible
