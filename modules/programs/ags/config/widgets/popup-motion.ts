@@ -6,8 +6,8 @@ export const leavingMs = 150
 
 /** How a popup grows into its place and shrinks out of it. */
 export type Growth = {
-  /** The edge that keeps its place while the rest grows. */
-  edge: "top" | "bottom"
+  /** The part that keeps its place while the rest grows. */
+  origin: "top" | "center" | "bottom"
   /** The scale that it opens from. */
   from: number
   /** The scale that it closes to. */
@@ -16,14 +16,20 @@ export type Growth = {
   drop: number
 }
 
-/** For popups that open above the bar. */
-export const fromBottom: Growth = { edge: "bottom", from: 0.92, to: 0.95, drop: 8 }
+/** For popups that open above the bar, or above a button. */
+export const fromBottom: Growth = { origin: "bottom", from: 0.92, to: 0.95, drop: 8 }
+
+/** For popups that open below a button. */
+export const belowButton: Growth = { ...fromBottom, origin: "top", drop: -fromBottom.drop }
 
 /**
  * For tall popups with a field at their top, which hardly moves. The smaller scale makes the other
  * end travel about as far as that of a small popup.
  */
-export const fromTop: Growth = { edge: "top", from: 0.955, to: 0.972, drop: -6 }
+export const fromTop: Growth = { origin: "top", from: 0.955, to: 0.972, drop: -6 }
+
+/** For large popups in the middle of the screen, whose edges all travel a little. */
+export const fromCenter: Growth = { origin: "center", from: 0.97, to: 0.98, drop: 0 }
 
 /** How a popup looks at one moment while it opens or closes. */
 export type PopupFrame = {

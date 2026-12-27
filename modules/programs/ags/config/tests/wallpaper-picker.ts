@@ -7,6 +7,7 @@ import Gio from "gi://Gio?version=2.0"
 import GLib from "gi://GLib?version=2.0"
 import { timeout } from "ags/time"
 import { createWallpaperPicker } from "../wallpaper/WallpaperPicker"
+import { shadowRoom } from "../widgets/PopupFrame"
 import { texturePixels } from "./texture-pixels"
 import style from "../style.scss"
 
@@ -77,7 +78,7 @@ app.start({
         picker = createWallpaperPicker(style, () => monitor.connector ?? undefined)
       })
 
-      // Animated open: starts translucent and offset, finishes centered at full opacity.
+      // Animated open: grows from its centre, and finishes centered at full size and opacity.
       settings.gtk_enable_animations = true
       picker.open(monitor)
       const window = app.get_window(`wallpaper-picker-${monitor.connector}`) as Astal.Window
@@ -85,100 +86,98 @@ app.start({
         `wallpaper-picker-backdrop-${monitor.connector}`,
       ) as Astal.Window
       check(window && backdrop, "Wallpaper picker did not register its windows")
-      const closingCard = widgets(backdrop).find(
-        (widget) => widget instanceof Gtk.Picture,
-      ) as Gtk.Picture
-      check(closingCard, "Backdrop does not contain the closing snapshot surface")
+      const frame = window.get_child()!
+      const card = widgets(window).find((widget) => widget.has_css_class("wallpaper-card"))!
+      const cardBounds = () => {
+        const [valid, bounds] = card.compute_bounds(window)
+        check(valid, "The card has no bounds")
+        return {
+          left: window.margin_left + bounds.get_x(),
+          top: window.margin_top + bounds.get_y(),
+          width: bounds.get_width(),
+          height: bounds.get_height(),
+        }
+      }
+      const near = (value: number, expected: number) => Math.abs(value - expected) < 1
       check(window.visible && backdrop.visible, "Open did not show the picker windows")
       check(
         window.keymode === Astal.Keymode.EXCLUSIVE,
         "Open did not claim exclusive keyboard focus",
       )
-      check(window.opacity === 0, `Open should start transparent, got ${window.opacity}`)
+      check(frame.opacity === 0, `Open should start transparent, got ${frame.opacity}`)
+      let growing: ReturnType<typeof cardBounds> | undefined
+      for (let waited = 0; waited < 450; waited += 8) {
+        await wait(8)
+        const bounds = cardBounds()
+        if (!growing && bounds.width > 0 && bounds.width < expectedWidth - 2) growing = bounds
+      }
+      check(growing, "Open did not grow the card")
       check(
-        window.margin_left === expectedX && window.margin_top === expectedY + 24,
-        `Open started at (${window.margin_left}, ${window.margin_top}) instead of (${expectedX}, ${expectedY + 24})`,
+        near(growing!.left + growing!.width / 2, expectedX + expectedWidth / 2) &&
+          near(growing!.top + growing!.height / 2, expectedY + expectedHeight / 2),
+        `Open did not grow from the centre: ${JSON.stringify(growing)}`,
       )
-      await wait(450)
-      check(window.opacity === 1, `Open did not reach full opacity: ${window.opacity}`)
+      check(frame.opacity === 1, `Open did not reach full opacity: ${frame.opacity}`)
+      const settled = cardBounds()
       check(
-        window.margin_left === expectedX && window.margin_top === expectedY,
-        `Open settled at (${window.margin_left}, ${window.margin_top}) instead of (${expectedX}, ${expectedY})`,
-      )
-      check(
-        window.get_width() === expectedWidth && window.get_height() === expectedHeight,
-        `Window allocated ${window.get_width()}x${window.get_height()} instead of ${expectedWidth}x${expectedHeight}`,
+        near(settled.left, expectedX) &&
+          near(settled.top, expectedY) &&
+          near(settled.width, expectedWidth) &&
+          near(settled.height, expectedHeight),
+        `Open settled at ${JSON.stringify(settled)} instead of ${expectedWidth}x${expectedHeight} at (${expectedX}, ${expectedY})`,
       )
 
-      // Animated close: releases keyboard immediately, renders a visible snapshot on the
-      // unblurred backdrop, unmaps the blurred window, and hides both when finished.
+      // Animated close: releases keyboard immediately, keeps showing the card while it fades, and
+      // hides both windows when finished.
       picker.toggle()
       check(
         window.keymode === Astal.Keymode.NONE,
         "Close did not immediately release exclusive keyboard focus",
       )
-      check(
-        closingCard.visible && closingCard.paintable !== null,
-        "Close did not present a snapshot on the unblurred backdrop",
-      )
-      check(backdrop.visible, "Backdrop disappeared before the close animation finished")
       await wait(60)
+      check(window.visible, "The window disappeared before the close animation finished")
       check(
-        !window.visible,
-        "Blurred picker window stayed mapped after handing off to the closing snapshot",
+        frame.opacity > 0 && frame.opacity < 1,
+        `The card was not fading mid-close: ${frame.opacity}`,
       )
-      check(
-        closingCard.visible && closingCard.opacity > 0 && closingCard.opacity < 1,
-        `Closing snapshot was not fading mid-animation: visible=${closingCard.visible} opacity=${closingCard.opacity}`,
-      )
-      const rendered = visiblePixels(closingCard, backdrop)
-      check(
-        rendered > 1000,
-        `Closing snapshot rendered blank content (${rendered} visible sampled pixels)`,
-      )
+      const rendered = visiblePixels(frame, window)
+      check(rendered > 1000, `The closing card was blank (${rendered} visible sampled pixels)`)
       await wait(280)
       check(!window.visible && !backdrop.visible, "Windows stayed visible after close finished")
-      check(
-        !closingCard.visible && closingCard.paintable === null,
-        "Closing snapshot was not cleared after close finished",
-      )
 
-      // Mid-close reopen reverses cleanly without a stale handoff re-hiding the window.
+      // Mid-close reopen reverses cleanly.
       picker.toggle()
       await wait(400)
       picker.toggle()
       await wait(60)
       picker.toggle()
       check(
-        window.visible &&
-          window.keymode === Astal.Keymode.EXCLUSIVE &&
-          !closingCard.visible &&
-          closingCard.paintable === null,
-        "Mid-close reopen did not cancel the closing snapshot and reclaim focus",
+        window.visible && window.keymode === Astal.Keymode.EXCLUSIVE,
+        "Mid-close reopen did not reclaim focus",
       )
       check(
-        window.opacity > 0 && window.opacity < 1,
-        `Mid-close reopen should continue from partial progress, got ${window.opacity}`,
+        frame.opacity > 0 && frame.opacity < 1,
+        `Mid-close reopen should continue from partial progress, got ${frame.opacity}`,
       )
       await wait(400)
       check(
-        window.visible && backdrop.visible && window.opacity === 1,
-        `Mid-close reopen did not settle open: visible=${window.visible} opacity=${window.opacity}`,
+        window.visible && backdrop.visible && frame.opacity === 1,
+        `Mid-close reopen did not settle open: visible=${window.visible} opacity=${frame.opacity}`,
       )
 
-      // Reduced motion: open and close finish immediately with no snapshot handoff.
+      // Reduced motion: open and close finish immediately.
       settings.gtk_enable_animations = false
       picker.toggle()
       check(
-        !window.visible && !backdrop.visible && !closingCard.visible,
+        !window.visible && !backdrop.visible,
         "Close did not finish immediately when animations are disabled",
       )
       picker.toggle()
       check(
         window.visible &&
           backdrop.visible &&
-          window.opacity === 1 &&
-          window.margin_top === expectedY,
+          frame.opacity === 1 &&
+          window.margin_top === expectedY - shadowRoom.top,
         "Open did not finish immediately when animations are disabled",
       )
 
@@ -191,7 +190,7 @@ app.start({
       dispose = () => {}
 
       console.log(
-        "Wallpaper picker animation passed: open/close motion, rendered snapshot handoff, mid-close reversal, reduced motion, and mid-close cleanup",
+        "Wallpaper picker animation passed: open/close motion, rendered closing card, mid-close reversal, reduced motion, and mid-close cleanup",
       )
     } catch (error) {
       console.error(error)

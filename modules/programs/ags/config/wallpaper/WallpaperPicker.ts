@@ -8,7 +8,9 @@ import Pango from "gi://Pango?version=1.0"
 import { createWallpapers } from "../services/wallpapers"
 import { createAccentPreview } from "../services/accent-preview"
 import { createWallpaperImages, type WallpaperAnalysis } from "../services/wallpaper-images"
+import { BlurBehind } from "../side-panel/BlurBehind"
 import PopupWindow from "../widgets/PopupWindow"
+import { belowButton, fromBottom, fromCenter } from "../widgets/popup-motion"
 import { createWallpaperPreview } from "./WallpaperPreview"
 import {
   contrastLabel,
@@ -28,7 +30,9 @@ const contrastColors = {
 }
 
 const previewLoading = "Loading fullscreen preview…"
-const slideOffset = 24
+// The corner radii in style.scss.
+const cardRadius = 20
+const colorCardRadius = 14
 
 function label(text = "", className = "") {
   return new Gtk.Label({ label: text, xalign: 0, css_classes: className ? [className] : [] })
@@ -323,12 +327,16 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   paletteRow.append(custom)
   const colorCard = new Gtk.Box({ css_classes: ["color-picker-card"] })
   colorCard.append(colorEditor)
+  const blurredColorCard = new BlurBehind()
+  blurredColorCard.setup(colorCard, colorCardRadius)
+  let colorBelow = false
   PopupWindow({
     name: "wallpaper-color-picker",
     overlayGroup,
     className: "WallpaperColorPicker",
-    child: colorCard,
+    child: blurredColorCard,
     open: colorOpen,
+    growth: () => (colorBelow ? belowButton : fromBottom),
     onClose: () => setColorOpen(false),
     place(width, height) {
       const parent = custom.get_root() as Astal.Window | null
@@ -347,6 +355,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
           : (geometry.height - parent.get_height()) / 2
       const buttonY = parentY + bounds.get_y()
       const below = buttonY + bounds.get_height() + 8
+      colorBelow = below + height <= geometry.height - 8
       return {
         monitor,
         x: Math.max(
@@ -356,7 +365,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
             geometry.width - width - 8,
           ),
         ),
-        y: Math.max(8, below + height <= geometry.height - 8 ? below : buttonY - height - 8),
+        y: Math.max(8, colorBelow ? below : buttonY - height - 8),
       }
     },
   })
@@ -490,14 +499,15 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   status.wrap = true
   card.append(status)
 
+  const blurredCard = new BlurBehind()
+  blurredCard.setup(card, cardRadius)
   const popup = PopupWindow({
     name: "wallpaper-picker",
     className: "WallpaperPicker",
     overlayGroup,
-    child: card,
+    child: blurredCard,
     open,
-    duration: 220,
-    closeDuration: 200,
+    growth: fromCenter,
     onClose: () => hide(),
     canDismiss: () => !colorOpen.peek() && !monitorMenu.visible,
     onOpenSettled: () => {
@@ -506,13 +516,13 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       refresh?.()
     },
     size: () => cardSize,
-    place(width, height, progress) {
+    place(width, height) {
       const monitor = targetMonitor
       if (!monitor || !monitors().includes(monitor)) return
       const geometry = monitor.get_geometry()
       const x = Math.max(0, Math.round((geometry.width - width) / 2))
       const y = Math.max(0, Math.round((geometry.height - height) / 2))
-      return { monitor, x, y: y + slideOffset * (1 - progress) }
+      return { monitor, x, y }
     },
   })
   popup.window.insert_action_group("wallpaper", monitorActions)
@@ -1134,6 +1144,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     grid.model = null
     grid.factory = null
     disconnectThumbnails()
+    blurredCard.teardown()
+    blurredColorCard.teardown()
     Gtk.StyleContext.remove_provider_for_display(display, colorStyle)
   })
   return {

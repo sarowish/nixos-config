@@ -1,3 +1,5 @@
+@use "../styles/soft" as soft;
+
 window.WallpaperPicker,
 window.WallpaperPreview {
   color: #{"@foreground"};
@@ -10,6 +12,9 @@ window.WallpaperPreview {
     border: 5px solid #{"@background"};
     border-radius: 20px;
     background: #{"alpha(mix(@background, @foreground, 0.08), 0.8)"};
+  }
+  .wallpaper-card {
+    box-shadow: soft.$shadow;
   }
   .wallpaper-card button,
   .preview-controls button {
@@ -353,6 +358,7 @@ window.WallpaperColorPicker .color-picker-card {
   border: 5px solid #{"@background"};
   border-radius: 14px;
   background: #{"alpha(mix(@background, @foreground, 0.08), 0.8)"};
+  box-shadow: soft.$shadow;
   color: #{"@foreground"};
 }
 
