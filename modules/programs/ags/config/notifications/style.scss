@@ -1,7 +1,7 @@
+@use "../styles/soft" as soft;
+
 window.NotificationPopups {
-  color: #{"@foreground"};
   background: transparent;
-  font-family: "Fira Sans Book";
 }
 
 .NotificationCard {
@@ -65,51 +65,123 @@ window.NotificationPopups {
     font-size: 11px;
   }
   &.popup-card {
-    padding: 8px;
-    border-radius: 8px;
-    font-family: "Fira Sans Book";
-    font-size: 10.5pt;
-    backdrop-filter: blur(24px);
-    background: #{"alpha(@background, 0.733333)"};
-    border: 2px solid #{"@accent"};
-    .notification-title,
-    .notification-body {
-      color: #eef0f6;
+    $inset: 8px;
+
+    padding: $inset;
+    color: var(--text);
+
+    .notification-artwork {
+      margin-right: 12px;
+    }
+    .notification-icon {
+      min-width: 68px;
+      min-height: 68px;
+      border-radius: soft.inner-radius($inset);
+      color: var(--pastel);
+      background: color-mix(in srgb, var(--pastel) 26%, var(--surface));
+    }
+    // The corners are part of the picture, which can be narrower than the square it's in.
+    .notification-image {
+      border-radius: 0;
+    }
+    .notification-badge {
+      padding: 3px;
+      border-radius: 11px;
+      color: var(--pastel);
+      background: var(--surface);
+    }
+
+    .notification-text {
+      padding: 5px 6px 6px 0;
+    }
+    &.text-only .notification-text {
+      padding: 6px 10px 8px;
+    }
+    .notification-app {
+      margin-bottom: 1px;
+      font-size: 12px;
+      color: var(--text-muted);
     }
     .notification-title {
-      font-size: inherit;
-      font-weight: 700;
+      font-size: 15px;
     }
     .notification-body {
-      font-size: inherit;
+      color: color-mix(in srgb, var(--text) 86%, var(--surface));
+
+      link {
+        color: var(--pastel);
+      }
     }
-    .notification-action,
     .notification-expand,
     .notification-collapse {
+      margin-top: 5px;
       padding: 0;
-      font-size: 12px;
-      color: #{"@accent"};
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--pastel);
       background: transparent;
-      &:hover,
-      &:active {
-        background: transparent;
-      }
+
       &:hover label {
         text-decoration-line: underline;
       }
     }
-    .notification-dismiss {
-      padding: 0;
-      min-width: 14px;
-      min-height: 18px;
-      &:hover,
-      &:active {
-        color: #{"@foreground"};
-        background: transparent;
+    .notification-collapse {
+      margin: 2px 0 3px;
+    }
+
+    .notification-actions {
+      margin-top: 10px;
+    }
+    .notification-action {
+      min-height: 22px;
+      padding: 4px 14px;
+      border-radius: 15px;
+      font-size: 13px;
+      font-weight: 500;
+      background: var(--inset);
+
+      &:hover {
+        background: var(--inset-strong);
+      }
+      &.main {
+        color: var(--on-pastel);
+        background: var(--pastel);
+
+        &:hover {
+          background: color-mix(in srgb, var(--pastel), #ffffff 18%);
+        }
       }
     }
+    .notification-dismiss {
+      min-width: 24px;
+      min-height: 24px;
+      margin: 3px 3px 0 0;
+      padding: 0;
+      border-radius: 12px;
+      color: var(--text-muted);
+
+      &:hover {
+        color: var(--text);
+        background: var(--inset);
+      }
+    }
+
+    // Dark on solid yellow, so that it doesn't look like the card of any app.
     &.critical {
-      border-color: #{"@urgent"};
+      --surface: @urgent;
+      --pastel: color-mix(in srgb, @urgent 22%, #2a1c00);
+      --on-pastel: @urgent;
+      --inset: color-mix(in srgb, var(--text) 13%, @urgent);
+      --inset-strong: color-mix(in srgb, var(--text) 22%, @urgent);
+      --text: color-mix(in srgb, @urgent 9%, #241900);
+      --text-muted: color-mix(in srgb, var(--text) 68%, @urgent);
+
+      .notification-icon {
+        background: var(--inset);
+      }
+      .notification-action.main:hover {
+        background: var(--text);
+      }
     }
   }
 }

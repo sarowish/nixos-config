@@ -10,7 +10,7 @@ import {
   type NotificationFixture,
 } from "./harness"
 
-export async function content({ service, window }: NotificationFixture) {
+export async function content({ service, popups, window }: NotificationFixture) {
   const musicHints = { transient: new GLib.Variant("b", true) }
   const music = await notify("Stopped", 0, 0, musicHints, [], "")
   await wait(250)
@@ -93,25 +93,15 @@ export async function content({ service, window }: NotificationFixture) {
     "Collapsed previews must stay within two lines even across many paragraphs",
   )
   check(
-    musicToggle.get_mapped() && musicToggle.label === "Expand",
-    "Long actionless popups must offer Expand",
+    musicToggle.get_mapped() && musicToggle.label === "Show more",
+    "Long actionless popups must offer Show more",
   )
   const [, moreBounds] = musicToggle.compute_bounds(musicCard)
   const [, previewBounds] = musicBody.compute_bounds(musicCard)
-  const [, previewArtwork] = artwork.compute_bounds(musicCard)
   check(
-    moreBounds.get_y() >= previewArtwork.get_y() + previewArtwork.get_height() &&
-      moreBounds.get_y() >= previewBounds.get_y() + previewBounds.get_height(),
-    "Expand must sit below both the artwork and the text preview",
-  )
-  check(
-    Math.abs(
-      moreBounds.get_x() +
-        moreBounds.get_width() -
-        previewBounds.get_x() -
-        previewBounds.get_width(),
-    ) <= 1,
-    "Expand without actions must align with the right edge of the text",
+    moreBounds.get_y() >= previewBounds.get_y() + previewBounds.get_height() &&
+      Math.abs(moreBounds.get_x() - previewBounds.get_x()) <= 1,
+    "Show more must sit below the text preview and line up with it",
   )
   musicToggle.grab_focus()
   clickPopup(musicCard, musicToggle)
@@ -122,20 +112,19 @@ export async function content({ service, window }: NotificationFixture) {
     service.snapshot.peek().popups.some((entry) => entry.id === music) &&
       musicLess.get_mapped() &&
       !musicToggle.get_mapped(),
-    "Expand must expand an actionless popup without dismissing it",
+    "Show more must expand an actionless popup without dismissing it",
   )
-  check(musicLess.is_focus(), "Expanding must retain keyboard focus on Collapse")
+  check(musicLess.is_focus(), "Expanding must retain keyboard focus on Show less")
   const [, lessBounds] = musicLess.compute_bounds(musicCard)
   const [, bodyBounds] = musicBody.compute_bounds(musicCard)
-  check(lessBounds.get_y() < bodyBounds.get_y(), "Collapse must remain above long expanded text")
-  const [, expandedText] = musicContent.compute_bounds(musicCard)
+  check(lessBounds.get_y() < bodyBounds.get_y(), "Show less must remain above long expanded text")
   const [, expandedArtwork] = artwork.compute_bounds(musicCard)
   check(
-    Math.abs(expandedArtwork.get_y() - expandedText.get_y()) <= 1,
-    "Expanded artwork must stay at the top beside the title instead of floating down the body",
+    expandedArtwork.get_y() === stoppedArtwork.get_y(),
+    "Expanded artwork must stay at the top instead of floating down the body",
   )
   check(
-    window.get_height() <= window.gdkmonitor.get_geometry().height - 24 &&
+    popups.bounds.peek()!.height <= window.gdkmonitor.get_geometry().height - 24 &&
       musicScroll.vadjustment.upper > musicScroll.vadjustment.page_size,
     "Content larger than the screen must remain height-bounded and scrollable",
   )
@@ -145,9 +134,9 @@ export async function content({ service, window }: NotificationFixture) {
     musicBody.get_layout().get_line_count() <= 2 &&
       musicToggle.get_mapped() &&
       !musicLess.get_mapped(),
-    "Collapse must restore the compact preview",
+    "Show less must restore the compact preview",
   )
-  check(musicToggle.is_focus(), "Collapsing must return keyboard focus to Expand")
+  check(musicToggle.is_focus(), "Collapsing must return keyboard focus to Show more")
   clickPopup(musicCard, musicContent)
   musicContent.emit("clicked")
   await wait(100)
@@ -174,7 +163,7 @@ export async function content({ service, window }: NotificationFixture) {
   )
   check(
     !musicToggle.get_mapped(),
-    "Short replacement text must not retain an unnecessary Expand control",
+    "Short replacement text must not retain an unnecessary Show more control",
   )
   check(musicBody.lines === 2, "Replacement content must start collapsed again")
   service.dismiss(music)

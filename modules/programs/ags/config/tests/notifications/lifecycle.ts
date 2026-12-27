@@ -1,6 +1,5 @@
 import GLib from "gi://GLib?version=2.0"
 import Notifd from "gi://AstalNotifd?version=0.1"
-import Gsk from "gi://Gsk?version=4.0"
 import { Gtk } from "ags/gtk4"
 import {
   wait,
@@ -8,19 +7,13 @@ import {
   widgets,
   motionController,
   popupButton,
-  descendants,
-  renderNodes,
-  blurCount,
+  stillCount,
   notify,
   type NotificationFixture,
 } from "./harness"
 
 export async function lifecycle({ service, popups, window, historyWindow }: NotificationFixture) {
-  const opacityCount = (widget: Gtk.Widget) =>
-    renderNodes(widget).filter((node) => node.get_node_type() === Gsk.RenderNodeType.OPACITY_NODE)
-      .length
   // Let the renderer initialize before starting the timed hover scenario.
-  let droppedOpacity = false
   const arrivalOffsets: number[] = []
   let disconnectArrival: (() => void) | undefined
   const id = await notify("First message", 0, 0)
@@ -35,7 +28,6 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     const painted = clock.connect_after("after-paint", () => {
       const [placed, bounds] = arrivingCard.compute_bounds(slot)
       if (placed) arrivalOffsets.push(bounds.get_x())
-      if (slot.opacity < 1) droppedOpacity = true
     })
     disconnectArrival = () => clock.disconnect(painted)
   }
@@ -48,21 +40,6 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   check(
     arrivalOffsets.some((x) => x > 0) && settledBounds.get_x() === 0,
     `New popup arrival must slide in from the right (xs: ${arrivalOffsets.join(",")}, settledX: ${settledBounds.get_x()})`,
-  )
-  check(
-    !droppedOpacity &&
-      settledSlot.opacity === 1 &&
-      opacityCount(settledSlot) === opacityCount(firstCard) &&
-      Math.abs(settledSlot.get_height() - settledBounds.get_height()) <= 1,
-    "Sliding popups must keep full slot opacity so compositor blur stays active",
-  )
-  check(
-    renderNodes(firstCard).some(
-      (node) =>
-        node.get_node_type() === Gsk.RenderNodeType.ROUNDED_CLIP_NODE &&
-        descendants(node).some((child) => child.get_node_type() === Gsk.RenderNodeType.BLUR_NODE),
-    ),
-    "Live cards must request their own shaped blur instead of blurring the whole stack",
   )
   const motion = motionController(firstCard)
   await notify("First message", id, 1000)
@@ -79,20 +56,15 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   check(service.snapshot.peek().history.length === 1, "Timeout must retain active history")
   check(Notifd.get_default().get_notification(id), "History's protocol object was closed early")
   await wait(40)
-  const fading = renderNodes(window)
-  check(
-    fading.some((node) => node.get_node_type() === Gsk.RenderNodeType.TEXTURE_NODE) &&
-      !fading.some((node) => node.get_node_type() === Gsk.RenderNodeType.BLUR_NODE),
-    "A closing card must still paint during its fade without requesting compositor blur",
-  )
+  check(stillCount(window) === 1, "A closing card must still paint during its fade")
 
   const replacement = await notify("A very long replacement title ".repeat(8), id, 0)
   check(replacement === id, "Updating an active handle must retain its notification ID")
   check(service.snapshot.peek().history.length === 1, "Replacement duplicated history")
   await wait(250)
   check(
-    firstCard.get_mapped() && blurCount(window) === 1,
-    "A replacement during fade must restore the live card and its blur",
+    firstCard.get_mapped() && stillCount(window) === 0,
+    "A replacement during fade must restore the live card",
   )
   const actionMore = popupButton(firstCard, "notification-expand")
   const actionView = widgets(firstCard).find((widget) =>
@@ -102,9 +74,8 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   const [, actionBounds] = actionView.compute_bounds(firstCard)
   check(
     actionMore.get_mapped() &&
-      Math.abs(actionMoreBounds.get_y() - actionBounds.get_y()) <= 1 &&
-      actionMoreBounds.get_x() >= actionBounds.get_x() + actionBounds.get_width(),
-    "Expand must share the action row, positioned to its right without overlapping",
+      actionMoreBounds.get_y() + actionMoreBounds.get_height() <= actionBounds.get_y(),
+    "Show more belongs to the text, so it must be above the actions",
   )
   const [, cardBounds] = firstCard.compute_bounds(window)
   check(
@@ -123,36 +94,27 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
   popups.setPanelGeometry({ monitor, width: 0, top: popupEnd - 1 })
   popups.setPanelGeometry({ monitor, width: 200, top: popupEnd - 1 })
   await wait(30)
-  check(
-    window.margin_right === 200 && rightGap() === 212,
-    "Popup must track the panel's visible animated width",
-  )
+  check(rightGap() === 212, "Popup must track the panel's visible animated width")
   popups.setPanelGeometry({ monitor, width: 400, top: popupEnd - 1 })
   await wait(30)
-  check(
-    window.margin_right === 400 && rightGap() === 412,
-    "Popup must remain beside the open panel",
-  )
+  check(rightGap() === 412, "Popup must remain beside the open panel")
   popups.setPanelGeometry(null)
   await wait(30)
-  check(
-    window.margin_right === 0 && rightGap() === 12,
-    "Popup must return to the normal screen margin",
-  )
+  check(rightGap() === 12, "Popup must return to the normal screen margin")
   popups.setPanelGeometry({ monitor, width: 0, top: popupEnd })
   popups.setPanelGeometry({ monitor, width: 400, top: popupEnd })
   await wait(30)
   check(rightGap() === 12, "Popup must stay in place above a panel that doesn't reach it")
-  const margins = new Set<number>()
+  const gaps = new Set<number>()
   const observeAside = window.add_tick_callback(() => {
-    margins.add(window.margin_right)
+    gaps.add(rightGap())
     return GLib.SOURCE_CONTINUE
   })
   popups.setPanelGeometry({ monitor, width: 400, top: 8 })
   await wait(400)
   window.remove_tick_callback(observeAside)
   check(
-    rightGap() === 412 && [...margins].some((margin) => margin > 0 && margin < 400),
+    rightGap() === 412 && [...gaps].some((gap) => gap > 12 && gap < 412),
     "Popup must slide aside when an open panel grows up to it",
   )
   popups.setPanelGeometry({ monitor, width: 400, top: popupEnd })
@@ -206,10 +168,7 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     )!
     const [, instantBounds] = instantCard.compute_bounds(instantSlot)
     check(
-      window.visible &&
-        instantSlot.opacity === 1 &&
-        instantBounds.get_x() === 0 &&
-        opacityCount(instantSlot) === opacityCount(instantCard),
+      window.visible && instantBounds.get_x() === 0,
       "Disabling gtk-enable-animations must skip the popup arrival animation",
     )
     service.dismiss(instant)

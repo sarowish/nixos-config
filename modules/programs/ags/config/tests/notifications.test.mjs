@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
 import test from "node:test"
 import { NotificationState, notificationGroups } from "../services/notification-state.ts"
 import { notificationMarkup } from "../services/notification-markup.ts"
+
+const hooks = registerHooks({
+  resolve: (specifier, context, nextResolve) =>
+    nextResolve(specifier.endsWith("/strongest-color") ? `${specifier}.ts` : specifier, context),
+})
+const { cardColor } = await import("../notifications/card-color.ts")
+hooks.deregister()
 
 function fixture() {
   let snapshot = { history: [], popups: [] }
@@ -295,4 +303,10 @@ test("malformed or styling markup stays readable and inline images use alternati
     plain: "A < B & unknown;",
     markup: "A &lt; B &amp; unknown;",
   })
+})
+
+test("a card takes the colour of the app's icon, and a grey icon leaves the accent", () => {
+  assert.equal(cardColor("#2f80ed", "#e2323c"), "#2f80ed")
+  assert.equal(cardColor("#989898", "#e2323c"), null)
+  assert.equal(cardColor(undefined, "#e2323c"), "#e2323c")
 })

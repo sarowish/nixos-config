@@ -57,6 +57,12 @@ function toHex(color: Lch) {
   return `#${linear.map(channel).join("")}`
 }
 
+/** Whether a colour is too close to grey to be recognized as a colour. */
+export function isGrey(hex: string) {
+  const channel = (index: number) => parseInt(hex.slice(index, index + 2), 16) / 255
+  return toLch(channel(1), channel(3), channel(5)).chroma < 0.03
+}
+
 /** The strongest hue, or null for an image without one. */
 function strongestHue(colors: Lch[]) {
   const bins = new Array<number>(binCount).fill(0)

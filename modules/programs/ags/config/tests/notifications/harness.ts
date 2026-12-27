@@ -62,9 +62,13 @@ export function renderNodes(widget: Gtk.Widget): Gsk.RenderNode[] {
   const root = snapshot.to_node()
   return root ? descendants(root) : []
 }
-export function blurCount(widget: Gtk.Widget) {
-  return renderNodes(widget).filter((node) => node.get_node_type() === Gsk.RenderNodeType.BLUR_NODE)
-    .length
+/** How many popups are drawn as a picture of how they last looked, instead of the live card. */
+export function stillCount(window: Gtk.Widget) {
+  return renderNodes(window).filter(
+    (node) =>
+      node.get_node_type() === Gsk.RenderNodeType.TEXTURE_NODE &&
+      node.get_bounds().get_width() > 300,
+  ).length
 }
 export function notify(
   summary: string,
@@ -132,13 +136,7 @@ export function closeNotification(id: number) {
 
 export function createAttachment() {
   const path = GLib.build_filenamev([GLib.get_user_cache_dir(), "app-owned.png"])
-  const pixels = new GdkPixbuf.Pixbuf({
-    colorspace: GdkPixbuf.Colorspace.RGB,
-    has_alpha: true,
-    bits_per_sample: 8,
-    width: 1600,
-    height: 1000,
-  })
+  const pixels = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, 1600, 1000)!
   pixels.fill(0x336699ff)
   pixels.savev(path, "png", [], [])
   return path

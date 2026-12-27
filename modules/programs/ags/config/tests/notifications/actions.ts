@@ -70,7 +70,7 @@ export async function popupActions({ service, window }: NotificationFixture) {
     await wait(250)
     check(
       popupButton(clickableCard, "notification-expand").get_mapped(),
-      "Long content needs Expand",
+      "Long content needs Show more",
     )
     contentButton.emit("clicked")
     check(

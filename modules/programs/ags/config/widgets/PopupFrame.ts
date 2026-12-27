@@ -10,21 +10,50 @@ import { drawStill, point, rect, renderStill, type Still } from "../side-panel/s
  */
 export const shadowRoom = { x: 40, top: 30, bottom: 50 }
 
+/**
+ * Follows a card all the time, so that a picture of it as it was last drawn is still there after a
+ * change that hasn't been drawn yet.
+ */
+export class CardPicture {
+  // The card's size with its padding, which its own width and height leave out.
+  width = 0
+  height = 0
+  private paintable: Gtk.WidgetPaintable
+
+  constructor(private card: Gtk.Widget) {
+    this.paintable = new Gtk.WidgetPaintable({ widget: card })
+  }
+
+  /** The card with its shadow. The card's corner is at 0, 0. */
+  take() {
+    const { x, top, bottom } = shadowRoom
+    const snapshot = new Gtk.Snapshot()
+    this.paintable.get_current_image().snapshot(snapshot, this.width, this.height)
+    const node = snapshot.to_node()
+    return renderStill(
+      this.card,
+      // The paintable's clip around the card would cut the shadow off.
+      node instanceof Gsk.ClipNode ? node.get_child() : node,
+      rect(-x, -top, this.width + 2 * x, this.height + top + bottom),
+    )
+  }
+
+  release() {
+    this.paintable.widget = null
+  }
+}
+
 /** Surrounds a card with room for its shadow, and grows or shrinks it from its bottom edge. */
 export const PopupFrame = GObject.registerClass(
   class PopupFrame extends Gtk.Widget {
     private card!: Gtk.Widget
-    // The card's size with its padding, which its own width and height leave out.
-    private size = { width: 0, height: 0 }
+    private picture!: CardPicture
     private frame: Frame = { scale: 1, drop: 0, opacity: 1, reach: 1 }
     private still: Still | null = null
-    // Follows the card all the time, so that its last picture is still there after a change that
-    // hasn't been drawn yet.
-    private picture = new Gtk.WidgetPaintable()
 
     setup(card: Gtk.Widget) {
       this.card = card
-      this.picture.widget = card
+      this.picture = new CardPicture(card)
       card.set_parent(this)
     }
 
@@ -38,17 +67,7 @@ export const PopupFrame = GObject.registerClass(
 
     /** Keeps showing the card as it was last drawn, whatever happens to it from here on. */
     freeze() {
-      const { width, height } = this.size
-      const { x, top, bottom } = shadowRoom
-      const snapshot = new Gtk.Snapshot()
-      this.picture.get_current_image().snapshot(snapshot, width, height)
-      const node = snapshot.to_node()
-      this.still = renderStill(
-        this.card,
-        // The paintable's clip around the card would cut the shadow off.
-        node instanceof Gsk.ClipNode ? node.get_child() : node,
-        rect(-x, -top, width + 2 * x, height + top + bottom),
-      )
+      this.still = this.picture.take()
     }
 
     thaw() {
@@ -58,13 +77,13 @@ export const PopupFrame = GObject.registerClass(
 
     teardown() {
       this.still = null
-      this.picture.widget = null
+      this.picture.release()
       this.card.unparent()
     }
 
     private place() {
       const { scale, drop } = this.frame
-      const { width, height } = this.size
+      const { width, height } = this.picture
       return new Gsk.Transform()
         .translate(point(shadowRoom.x + width / 2, shadowRoom.top + height + drop))!
         .scale(scale, scale)!
@@ -86,11 +105,9 @@ export const PopupFrame = GObject.registerClass(
 
     vfunc_size_allocate(width: number, height: number) {
       const { x, top, bottom } = shadowRoom
-      this.size = {
-        width: Math.max(0, width - 2 * x),
-        height: Math.max(0, height - top - bottom),
-      }
-      this.card.allocate(this.size.width, this.size.height, -1, this.place())
+      this.picture.width = Math.max(0, width - 2 * x)
+      this.picture.height = Math.max(0, height - top - bottom)
+      this.card.allocate(this.picture.width, this.picture.height, -1, this.place())
     }
 
     vfunc_snapshot(snapshot: Gtk.Snapshot) {

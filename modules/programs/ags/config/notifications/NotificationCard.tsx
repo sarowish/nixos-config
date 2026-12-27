@@ -1,18 +1,16 @@
-import {
-  createBinding,
-  createComputed,
-  createEffect,
-  createMemo,
-  For,
-  onCleanup,
-  type Accessor,
-} from "ags"
+import { createComputed, createEffect, createMemo, For, onCleanup, type Accessor } from "ags"
 import { Gdk, Gtk } from "ags/gtk4"
 import Pango from "gi://Pango?version=1.0"
 import GLib from "gi://GLib?version=2.0"
 import type { Notifications } from "../services/notifications"
 import type { NotificationEntry } from "../services/notification-state"
-import { NotificationImage, PopupArtwork } from "./NotificationArtwork"
+import {
+  appIcon,
+  createCardColor,
+  createPicture,
+  NotificationImage,
+  PopupArtwork,
+} from "./NotificationArtwork"
 import { createNotificationText } from "./NotificationText"
 
 type CardProps = {
@@ -39,9 +37,10 @@ function createCardContent({
   const receivedAt = createMemo(() =>
     GLib.DateTime.new_from_unix_local(Math.floor(timestamp() / 1000)),
   )
-  const picture = NotificationImage({ entry, notifications, size: popup ? 64 : 58 })
+  const icon = appIcon(entry)
+  const picture = createPicture({ entry, notifications, size: popup ? 88 : 58 })
   const text = (
-    <box orientation={Gtk.Orientation.VERTICAL} spacing={popup ? 0 : 2} hexpand>
+    <box orientation={Gtk.Orientation.VERTICAL} spacing={2} hexpand>
       {popup ? (
         title
       ) : (
@@ -81,7 +80,7 @@ function createCardContent({
         text
       ) : (
         <box spacing={10}>
-          {picture}
+          {NotificationImage({ picture, size: 58 })}
           {text}
         </box>
       )}
@@ -96,17 +95,20 @@ function createCardContent({
       class="notification-actions"
       halign={Gtk.Align.START}
       selectionMode={Gtk.SelectionMode.NONE}
-      columnSpacing={popup ? 14 : 8}
-      rowSpacing={popup ? 4 : 8}
+      columnSpacing={popup ? 7 : 8}
+      rowSpacing={popup ? 7 : 8}
       minChildrenPerLine={1}
       maxChildrenPerLine={3}
       visible={actions((value) => value.length > 0)}
     >
       <For each={actions}>
-        {(action: NotificationEntry["actions"][number]) => (
+        {(action: NotificationEntry["actions"][number], index) => (
           <Gtk.FlowBoxChild>
             <button
-              class="notification-action"
+              // Clicking the card of a popup does the same as its first action.
+              class={index((value) =>
+                popup && value === 0 ? "notification-action main" : "notification-action",
+              )}
               onClicked={() => notifications.invoke(entry.peek().id, action.id)}
             >
               <label
@@ -124,7 +126,7 @@ function createCardContent({
   const dismiss = (
     <button
       class="notification-dismiss"
-      halign={popup ? Gtk.Align.FILL : Gtk.Align.END}
+      halign={Gtk.Align.END}
       valign={Gtk.Align.START}
       visible={popup ? createMemo(() => actions().length > 0) : (dismissible ?? false)}
       tooltipText="Dismiss notification"
@@ -133,7 +135,7 @@ function createCardContent({
       <image iconName="window-close-symbolic" pixelSize={12} />
     </button>
   ) as Gtk.Button
-  return { entry, message, picture, toggle, actionButtons, dismiss, actions }
+  return { entry, message, icon, picture, toggle, actionButtons, dismiss, actions }
 }
 
 type CardContent = ReturnType<typeof createCardContent>
@@ -180,20 +182,20 @@ function HistoryCardLayout({
 function PopupCardLayout({
   entry,
   message,
+  icon,
   picture,
   toggle,
   actionButtons,
   dismiss,
-  actions,
 }: CardContent) {
   const { expanded, setExpanded, truncated } = message
+  const color = createCardColor(icon, picture)
   const more = (
     <button
       class="notification-expand"
-      halign={Gtk.Align.END}
-      valign={Gtk.Align.START}
+      halign={Gtk.Align.START}
       visible={createComputed(() => truncated() && !expanded())}
-      label="Expand"
+      label="Show more"
       onClicked={(button: Gtk.Button) => {
         const focused = button.is_focus()
         setExpanded(true)
@@ -201,12 +203,13 @@ function PopupCardLayout({
       }}
     />
   ) as Gtk.Button
+  // Above the text, where it stays on the screen however long the text is.
   const less = (
     <button
       class="notification-collapse"
       halign={Gtk.Align.END}
       visible={createComputed(() => truncated() && expanded())}
-      label="Collapse"
+      label="Show less"
       onClicked={(button: Gtk.Button) => {
         const focused = button.is_focus()
         setExpanded(false)
@@ -214,61 +217,47 @@ function PopupCardLayout({
       }}
     />
   ) as Gtk.Button
-  const artwork = PopupArtwork({ entry, picture, size: 64 }) as Gtk.Widget
   createEffect(() => {
-    const alignment = expanded() ? Gtk.Align.START : Gtk.Align.CENTER
-    artwork.valign = alignment
-    toggle.valign = alignment
     for (const button of [more, less])
       button.update_state([Gtk.AccessibleState.EXPANDED], [expanded()])
   })
-  const inset = (<box visible={createBinding(artwork, "visible")} />) as Gtk.Box
-  // Share only the artwork width: the footer follows the text without changing
-  // its centering or coupling wrapped text to another row's height measurement.
-  const artworkColumn = new Gtk.SizeGroup({ mode: Gtk.SizeGroupMode.HORIZONTAL })
-  artworkColumn.add_widget(artwork)
-  artworkColumn.add_widget(inset)
-  onCleanup(() => {
-    artworkColumn.remove_widget(artwork)
-    artworkColumn.remove_widget(inset)
-  })
-  const footer = (
-    <box
-      spacing={10}
-      visible={createComputed(() => actions().length > 0 || (truncated() && !expanded()))}
-    >
-      {inset}
-      <box spacing={14} hexpand>
-        <box hexpand>{actionButtons}</box>
-        {more}
-      </box>
-    </box>
-  ) as Gtk.Box
-  const content = (
-    <box orientation={Gtk.Orientation.VERTICAL} spacing={3} hexpand>
-      <label
-        class="notification-urgency"
-        xalign={0}
-        label="Critical"
-        visible={entry((value) => value.critical)}
-      />
-      {less}
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-        <box spacing={10}>
-          {artwork}
-          {toggle}
-        </box>
-        {footer}
-      </box>
-    </box>
-  ) as Gtk.Box
+  const illustrated = createComputed(() => icon() !== null || picture() !== null)
 
   return (
     <box
-      class={entry((value) => `NotificationCard popup-card${value.critical ? " critical" : ""}`)}
-      spacing={10}
+      class={createComputed(() =>
+        [
+          "NotificationCard popup-card SoftCard vivid",
+          entry().critical && "critical",
+          !illustrated() && "text-only",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      )}
+      css={createComputed(() => {
+        const tone = color()
+        return tone && !entry().critical ? `--tone: ${tone};` : ""
+      })}
     >
-      {content}
+      <PopupArtwork entry={entry} icon={icon} picture={picture} />
+      <box
+        class="notification-text"
+        orientation={Gtk.Orientation.VERTICAL}
+        valign={Gtk.Align.CENTER}
+        hexpand
+      >
+        {less}
+        <label
+          class="notification-app"
+          xalign={0}
+          ellipsize={Pango.EllipsizeMode.END}
+          label={entry((value) => value.app)}
+          visible={illustrated((value) => !value)}
+        />
+        {toggle}
+        {more}
+        {actionButtons}
+      </box>
       {dismiss}
     </box>
   ) as Gtk.Box

@@ -1,11 +1,9 @@
 import GLib from "gi://GLib?version=2.0"
-import { Gtk } from "ags/gtk4"
 import {
   wait,
   check,
-  widgets,
   popupCard,
-  blurCount,
+  stillCount,
   notify,
   closeNotification,
   type NotificationFixture,
@@ -72,12 +70,8 @@ export async function replacement({ service, window }: NotificationFixture) {
     await wait(60)
     window.remove_tick_callback(observe)
     const incoming = popupCard(window)
-    const entering = incoming.get_ancestor(Gtk.Revealer.$gtype) as Gtk.Revealer
     const [, incomingBounds] = incoming.compute_bounds(window)
-    check(
-      entering.reveal_child && !entering.child_revealed,
-      "The incoming card must fade in while the outgoing snapshot fades out",
-    )
+    check(stillCount(window) === 1, "The outgoing card must fade out over the incoming one")
     check(!shifted, "A closing popup must never be pushed down by its successor")
     check(!grew && !movedSibling, "Crossfading must not make extra room or displace another popup")
     check(
@@ -85,23 +79,11 @@ export async function replacement({ service, window }: NotificationFixture) {
       "Back-to-back close and create must reuse one visual slot without growing the stack",
     )
     check(
-      blurCount(window) === 2 &&
-        widgets(window).some(
-          (widget) => widget instanceof Gtk.Picture && widget.get_mapped() && widget.paintable,
-        ),
-      "The outgoing snapshot must crossfade over the incoming card without an extra blur",
-    )
-    check(
       !service.snapshot.peek().history.some((entry) => entry.id === older),
       "Visual replacement must still honor the client's close request",
     )
     await wait(220)
-    check(
-      !widgets(window).some(
-        (widget) => widget instanceof Gtk.Picture && widget.get_mapped() && widget.paintable,
-      ),
-      "The outgoing frame must disappear after the crossfade",
-    )
+    check(stillCount(window) === 0, "The outgoing frame must disappear after the crossfade")
     if (closeFirst)
       check(
         window.get_height() < originalHeight,

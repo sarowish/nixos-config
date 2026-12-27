@@ -28,10 +28,14 @@ export async function images({ service, window, historyWindow }: NotificationFix
     (widget) => widget.has_css_class("notification-image") && widget.visible,
   ) as Gtk.Image
   check(
-    image && image.get_width() <= 64 && image.get_height() <= 64,
+    image && image.get_width() <= 88 && image.get_height() <= 88,
     "Large images must remain bounded thumbnails",
   )
-  const texture = image.paintable
+  const texture = image.paintable!
+  check(
+    Math.abs(texture.get_intrinsic_aspect_ratio() - 1.6) < 0.01,
+    "An image that isn't square must be shown whole, in its own shape",
+  )
   const imageCard = widgets(window).find((widget) => widget.has_css_class("NotificationCard"))!
   const imageMotion = motionController(imageCard)
   const mapped = [...widgets(window), ...widgets(historyWindow)].filter(
@@ -57,7 +61,7 @@ export async function images({ service, window, historyWindow }: NotificationFix
   toggle.emit("clicked")
   await wait(100)
   check(
-    image.get_width() <= 64 && image.get_height() <= 64 && image.paintable === texture,
+    image.get_width() <= 88 && image.get_height() <= 88 && image.paintable === texture,
     "Expanding text must keep the attachment as a thumbnail",
   )
   const body = widgets(imageCard).find((widget) =>

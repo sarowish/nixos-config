@@ -6,7 +6,6 @@ import {
   check,
   widgets,
   popupButton,
-  blurCount,
   notify,
   createAttachment,
   type NotificationFixture,
@@ -36,7 +35,7 @@ export async function stack({ service, window }: NotificationFixture) {
   )
   check(
     popupButton(remainingCard, "notification-expand").get_mapped(),
-    "Wrapped actions must leave room for Expand",
+    "Wrapped actions must leave room for Show more",
   )
   const artwork = widgets(remainingCard).find((widget) =>
     widget.has_css_class("notification-artwork"),
@@ -44,7 +43,6 @@ export async function stack({ service, window }: NotificationFixture) {
   const actions = widgets(remainingCard).find((widget) =>
     widget.has_css_class("notification-actions"),
   )!
-  const [, artworkBounds] = artwork.compute_bounds(remainingCard)
   const [, textBounds] = popupButton(remainingCard, "notification-content").compute_bounds(
     remainingCard,
   )
@@ -52,23 +50,6 @@ export async function stack({ service, window }: NotificationFixture) {
   check(
     Math.abs(actionsBounds.get_x() - textBounds.get_x()) <= 1,
     "Wrapped actions must align with the text column instead of starting under the artwork",
-  )
-  const rowBottom = Math.max(
-    artworkBounds.get_y() + artworkBounds.get_height(),
-    textBounds.get_y() + textBounds.get_height(),
-  )
-  check(
-    Math.abs(actionsBounds.get_y() - rowBottom - 6) <= 1,
-    "The action footer must leave a six-pixel gap below the artwork/text row",
-  )
-  const more = popupButton(remainingCard, "notification-expand")
-  const [, moreBounds] = more.compute_bounds(remainingCard)
-  check(
-    Math.abs(moreBounds.get_y() - actionsBounds.get_y()) <= 1 &&
-      Math.abs(
-        moreBounds.get_x() + moreBounds.get_width() - textBounds.get_x() - textBounds.get_width(),
-      ) <= 1,
-    "Expand must stay at the right edge beside the first row of wrapped actions",
   )
   const siblingPositions: number[] = []
   const incomingOffsets: number[] = []
@@ -94,7 +75,6 @@ export async function stack({ service, window }: NotificationFixture) {
   const leaving = await notify("Closing above another popup", 0, 0)
   await wait(260)
   window.remove_tick_callback(observePrepend)
-  check(blurCount(window) === 2, "Each visible card must supply its own blur")
   const [placed, before] = remainingCard.compute_bounds(window)
   check(placed, "The remaining card has no popup position")
   const leavingCard = widgets(window).find(
@@ -104,10 +84,10 @@ export async function stack({ service, window }: NotificationFixture) {
   const [, leavingBounds] = leavingCard.compute_bounds(window)
   check(
     !regressed &&
-      siblingPositions.some((y) => y > 0 && y < before.get_y()) &&
-      incomingOffsets.some((x) => x > 0) &&
-      leavingBounds.get_x() === 0 &&
-      Math.abs(before.get_y() - (leavingBounds.get_height() + 10)) <= 1,
+      siblingPositions.some((y) => y > siblingPositions[0] && y < before.get_y()) &&
+      incomingOffsets.some((x) => x > before.get_x()) &&
+      leavingBounds.get_x() === before.get_x() &&
+      Math.abs(before.get_y() - leavingBounds.get_y() - leavingBounds.get_height() - 10) <= 1,
     `Prepending a popup must slide in from the right while smoothly gliding lower cards down (xs: ${incomingOffsets.slice(0, 10).join(",")}, ys: ${siblingPositions.slice(0, 12).join(",")}, final: ${before.get_y()}, topHeight: ${leavingBounds.get_height()})`,
   )
   await notify("Many actions", remaining, 0, {}, ["default", "Open"], "Updated action status")
@@ -126,7 +106,6 @@ export async function stack({ service, window }: NotificationFixture) {
   service.dismiss(leaving)
   await wait(40)
   const [, during] = remainingCard.compute_bounds(window)
-  check(blurCount(window) === 1, "Closing one popup must keep blur only behind the remaining card")
   check(
     during.get_y() === before.get_y(),
     `A closing card must keep its stack position throughout its fade: ${before.get_y()} -> ${during.get_y()}`,
@@ -137,6 +116,8 @@ export async function stack({ service, window }: NotificationFixture) {
     after.get_y() < before.get_y(),
     "The stack must reclaim the closed card's space after fading",
   )
+  const appName = widgets(remainingCard).find((widget) => widget.has_css_class("notification-app"))!
+  check(!appName.get_mapped(), "An app's icon must take the place of its name")
   const title = widgets(remainingCard).find((widget) => widget.has_css_class("notification-title"))!
   const [, withIcon] = title.compute_bounds(remainingCard)
   await notify("Text only", remaining, 0, {}, ["default", "Open"], "No artwork supplied", "")
@@ -146,6 +127,7 @@ export async function stack({ service, window }: NotificationFixture) {
     !artwork.get_mapped() && withoutIcon.get_x() < withIcon.get_x(),
     "Missing artwork must leave no generic icon or reserved icon column",
   )
+  check(appName.get_mapped(), "A popup without artwork must name its app")
   const [, plainActions] = actions.compute_bounds(remainingCard)
   check(
     actions.get_mapped() && Math.abs(plainActions.get_x() - withoutIcon.get_x()) <= 1,

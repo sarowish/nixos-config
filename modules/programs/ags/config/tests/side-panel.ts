@@ -299,6 +299,11 @@ app.start({
 
       const window = app.get_window("panel") as Astal.Window
       const popupWindow = app.get_window("notification-popups") as Astal.Window
+      /** The space between the popups and the right edge of their screen. */
+      const popupGap = () => {
+        const bounds = notificationPopups.bounds.peek()
+        return bounds ? bounds.monitor.get_geometry().width - (bounds.x + bounds.width) : -1
+      }
       // Cursor snapshots need the output that actually receives keyboard focus.
       let activeMonitor: Gdk.Monitor | undefined
       // Every width and height the window has while something opens it.
@@ -455,7 +460,8 @@ app.start({
           "The notification total must appear beside the section title",
         )
         more.emit("clicked")
-        await wait(300)
+        // The popup below only moves back once the list has become shorter.
+        await wait(600)
         check(mappedCards() === 3, "Show less must return to the latest three messages")
         const singleGroup = widgets(window).find(
           (widget) =>
@@ -483,8 +489,8 @@ app.start({
           const panelTop = monitor.get_geometry().height - gap - window.get_height()
           const reached = popup.y + popup.height + 10 > panelTop
           check(
-            popupWindow.margin_right === (reached ? window.get_width() + gap : 0),
-            `A popup must move beside the panel only if the panel reaches it: ${popupWindow.margin_right}`,
+            popupGap() === (reached ? window.get_width() + gap : 0) + 12,
+            `A popup must move beside the panel only if the panel reaches it: ${popupGap()}`,
           )
         }
         if (window.is_active) activeMonitor = monitor
@@ -499,15 +505,7 @@ app.start({
         panel.toggle(monitor)
         await wait(closingMs)
         check(!window.visible, "Toggle did not close the panel")
-        const closedPopupRect = notificationPopups.bounds.peek()
-        check(
-          popupWindow.margin_right === 0 &&
-            closedPopupRect !== null &&
-            popupWindow.gdkmonitor.get_geometry().width -
-              (closedPopupRect.x + closedPopupRect.width) ===
-              12,
-          "Closing the panel must return existing popups to the screen edge",
-        )
+        check(popupGap() === 12, "Closing the panel must return existing popups to the screen edge")
       }
       const monitor = activeMonitor ?? app.get_monitors()[0]
       check(monitor, "No Wayland monitor is available")
@@ -670,7 +668,7 @@ app.start({
       )
       if (popupWindow.gdkmonitor === monitor)
         check(
-          popupWindow.margin_right === panelWidth + gap,
+          popupGap() === panelWidth + gap + 12,
           "A popup must move beside the panel when the weather page takes the full height",
         )
       arrive(22, false)
