@@ -1243,12 +1243,36 @@ app.start({
       ) as Gtk.Button
       const retained = fixture.notifications.snapshot.peek().history[0]
       clearAll.emit("clicked")
+      await wait(300)
       check(
-        fixture.notifications.snapshot.peek().history.length === 0 && !section.visible,
+        fixture.notifications.snapshot.peek().history.length === 0 && !section.get_mapped(),
         "Clearing every notification must hide their section",
       )
-      fixture.state.receive({ ...retained, id: 12, critical: false }, 0)
-      check(section.visible && total.label === "1", "A new notification must bring it back")
+      const emptyHeight = window.get_height()
+      const receive = (id: number, app: string) =>
+        fixture.state.receive({ ...retained, id, app, critical: false }, 0)
+      const changes: [string, () => void][] = [
+        ["The first notification", () => receive(31, "First app")],
+        ["Another app's notification", () => receive(32, "Second app")],
+        ["Another message", () => receive(33, "Second app")],
+        ["Dismissing a message", () => fixture.notifications.dismiss(33)],
+        ["Dismissing an app", () => fixture.notifications.dismiss(32)],
+        ["Clearing the list", () => fixture.notifications.clear()],
+      ]
+      for (const [name, change] of changes) {
+        const heights = await heightsDuring(change)
+        check(heights.length > 4, `${name} must move the rows above it smoothly: ${heights}`)
+      }
+      check(
+        window.get_height() === emptyHeight,
+        `Cleared notifications must not leave space behind: ${window.get_height()}/${emptyHeight}`,
+      )
+      receive(12, "First app")
+      await wait(300)
+      check(
+        section.get_mapped() && total.label === "1",
+        "A new notification must bring the section back",
+      )
       const wallpaper = tile("Wallpapers")
       const miredCard = all.find((widget) => widget.has_css_class("mired-card")) as Gtk.Box
       const audioCard = all.find((widget) => widget.has_css_class("audio-card")) as Gtk.Box
@@ -1265,8 +1289,10 @@ app.start({
       const miredStatus = widgets(miredCard).find((widget) =>
         widget.has_css_class("mired-status"),
       ) as Gtk.Label
+      const [, audioBounds] = audioCard.compute_bounds(window)
+      const [, miredBounds] = miredCard.compute_bounds(window)
       check(
-        Boolean(miredCard && audioCard && audioCard.get_next_sibling() === miredCard),
+        miredBounds.get_y() - audioBounds.get_y() - audioBounds.get_height() === 16,
         "The colour temperature must sit directly below the sound controls",
       )
       check(

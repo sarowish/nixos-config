@@ -25,6 +25,7 @@ const gap = 8
 // The border width of .panel-content.
 const border = 5
 const maximumWidth = 400
+const sectionGap = 16
 
 export function createSidePanel({
   power,
@@ -130,10 +131,12 @@ export function createSidePanel({
       propagateNaturalHeight
       valign={Gtk.Align.END}
     >
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={16}>
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={sectionGap}>
         {summary.widget}
-        <NotificationSection notifications={notifications} />
-        {audioControls.widget}
+        <box orientation={Gtk.Orientation.VERTICAL}>
+          <NotificationSection notifications={notifications} gap={sectionGap} />
+          {audioControls.widget}
+        </box>
         {miredControls.widget}
         {quickActions.widget}
       </box>

@@ -120,6 +120,11 @@ window.SidePanel {
     border-radius: 12px;
     background: #{"alpha(@foreground, 0.05)"};
   }
+  .notification-list,
+  .notification-messages {
+    // Every row includes the gap below it, which the last one doesn't need.
+    margin-bottom: -8px;
+  }
   .notification-group-header {
     min-height: 18px;
   }
