@@ -12,6 +12,7 @@ import {
   stepSelection,
   type LauncherMatch,
 } from "../services/launcher-state"
+import { textColor } from "../services/strongest-color"
 import { BlurBehind } from "../side-panel/BlurBehind"
 import PopupWindow from "../widgets/PopupWindow"
 import { fromTop } from "../widgets/popup-motion"
@@ -33,7 +34,7 @@ export function createLauncher({
 }) {
   const applications = createApplications()
   const [open, setOpen] = createState(false)
-  let accentColor = extractAccentColor(initialCss)
+  let matchColor = textColor(extractAccentColor(initialCss))
   let targetMonitor: Gdk.Monitor | null = null
   let matches: LauncherMatch[] = []
   let matchById = new Map<string, LauncherMatch>()
@@ -128,10 +129,10 @@ export function createLauncher({
     const nameLabel = textBox.get_first_child() as Gtk.Label
     const subtitleLabel = textBox.get_last_child() as Gtk.Label
 
-    nameLabel.set_markup(highlightMarkup(match.app.name, match.nameIndices, accentColor))
+    nameLabel.set_markup(highlightMarkup(match.app.name, match.nameIndices, matchColor))
     if (match.app.subtitle) {
       subtitleLabel.set_markup(
-        highlightMarkup(match.app.subtitle, match.subtitleIndices, accentColor),
+        highlightMarkup(match.app.subtitle, match.subtitleIndices, matchColor),
       )
       subtitleLabel.visible = true
     } else {
@@ -405,7 +406,7 @@ export function createLauncher({
   }
 
   function reloadCss(css: string) {
-    accentColor = extractAccentColor(css)
+    matchColor = textColor(extractAccentColor(css))
     if (open.peek()) updateResults()
   }
 

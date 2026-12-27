@@ -57,10 +57,27 @@ function toHex(color: Lch) {
   return `#${linear.map(channel).join("")}`
 }
 
-/** Whether a colour is too close to grey to be recognized as a colour. */
-export function isGrey(hex: string) {
+function fromHex(hex: string) {
   const channel = (index: number) => parseInt(hex.slice(index, index + 2), 16) / 255
-  return toLch(channel(1), channel(3), channel(5)).chroma < 0.03
+  return toLch(channel(1), channel(3), channel(5))
+}
+
+const greyChroma = 0.03
+
+/** Whether a colour is too close to grey to be recognized as a colour. */
+export const isGrey = (hex: string) => fromHex(hex).chroma < greyChroma
+
+/**
+ * A colour for text on a dark card, among text that is nearly white. Colours that are too dark to
+ * read get lighter, and dull ones get more colourful. Others stay as they are.
+ */
+export function textColor(hex: string) {
+  const color = fromHex(hex)
+  const lightness = Math.max(0.72, color.lightness)
+  // The hue of a grey is noise, so it can't become more colourful.
+  const chroma = color.chroma < greyChroma ? color.chroma : Math.max(0.075, color.chroma)
+  if (lightness === color.lightness && chroma === color.chroma) return hex
+  return toHex({ lightness, chroma, hue: color.hue })
 }
 
 /** The strongest hue, or null for an image without one. */

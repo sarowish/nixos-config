@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { strongestColor } from "../services/strongest-color.ts"
+import { strongestColor, textColor } from "../services/strongest-color.ts"
 
 /** An image of 100 pixels in one row, from a number of pixels for each colour. */
 function image(...parts) {
@@ -53,4 +53,32 @@ test("transparent pixels and the padding of rows don't count", () => {
     pixels: Uint8Array.from([50, 80, 230, 255, 0, 0, 50, 80, 230]),
   })
   assert.ok(channels(padded)[2] > channels(padded)[0] + 40)
+})
+
+/** The contrast ratio of WCAG 2. */
+function contrast(first, second) {
+  const luminance = (hex) => {
+    const [red, green, blue] = channels(hex).map((value) => {
+      const part = value / 255
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+  }
+  const [dark, light] = [luminance(first), luminance(second)].sort((a, b) => a - b)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+test("a text colour is readable on a dark card and keeps its hue", () => {
+  const card = "#282b45"
+  const blue = textColor("#4b6bff")
+  assert.ok(contrast("#4b6bff", card) < 4.5 && contrast(blue, card) >= 4.5)
+  assert.ok(channels(blue)[2] > channels(blue)[1] && channels(blue)[1] > channels(blue)[0])
+})
+
+test("a dull text colour gets more colourful, while greys stay grey and clear colours don't change", () => {
+  const teal = textColor("#8fb3b0")
+  assert.ok(range(teal) > range("#8fb3b0"))
+  assert.ok(channels(teal)[0] < channels(teal)[2] && channels(teal)[2] < channels(teal)[1])
+  assert.ok(range(textColor("#707172")) <= 3)
+  assert.equal(textColor("#ff9d6b"), "#ff9d6b")
 })
