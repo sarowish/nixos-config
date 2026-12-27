@@ -4,36 +4,72 @@ window.CalendarPopover {
   background: transparent;
 
   .calendar-card {
-    min-width: 258px;
+    // The days are 34px circles in seven columns of 42px.
+    min-width: 294px;
     padding: 14px;
   }
 
-  button {
-    min-height: 26px;
-    border-radius: 8px;
-  }
-  .nav {
-    min-width: 26px;
-    border-radius: 50%;
-    color: var(--pastel);
+  .header button {
+    min-height: 28px;
   }
   .month {
     padding: 0 8px;
-    font-size: 14px;
+    border-radius: 14px;
+    font-size: 18px;
     font-weight: 600;
   }
+  .year {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .return {
+    padding: 0 13px;
+    border-radius: 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--on-pastel);
+    background: var(--pastel);
+
+    &:hover,
+    &:active {
+      background: color-mix(in srgb, var(--pastel), #ffffff 18%);
+    }
+  }
+  .nav {
+    border-radius: 14px;
+    background: var(--inset);
+
+    button {
+      min-width: 32px;
+      border-radius: 0;
+
+      &:hover {
+        background: var(--inset-strong);
+      }
+      &:active {
+        background: color-mix(in srgb, var(--pastel) 32%, var(--surface));
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+        border-radius: 14px;
+      }
+    }
+  }
+
   .day-name {
     font-size: 11px;
     font-weight: 500;
     color: var(--text-muted);
-
-    &.weekend {
-      color: var(--pastel);
-    }
+  }
+  .week {
+    // From the edge of the first day's circle to that of the last.
+    margin: 0 4px;
+    border-radius: 17px;
+    background: var(--inset);
   }
   .day {
-    border-radius: 50%;
-    font-size: 13px;
+    border-radius: 17px;
+    font-size: 14px;
     font-weight: 500;
     font-feature-settings: "tnum";
 
@@ -41,12 +77,12 @@ window.CalendarPopover {
       color: var(--text-muted);
     }
     &.outside {
-      opacity: 0.3;
+      opacity: 0.32;
     }
     &.today {
       color: var(--on-pastel);
       background: var(--pastel);
-      font-weight: 600;
+      font-weight: 700;
       opacity: 1;
     }
   }
