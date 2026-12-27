@@ -15,7 +15,8 @@ export function createWorldClocks() {
     console.error("World clock time zones:", cause)
     setError("Could not load the available time zones.")
   }
-  const available = new Set(catalog.map((zone) => zone.id))
+  const zones = new Map(catalog.map((zone) => [zone.id, zone]))
+  const available = new Set(zones.keys())
   let initial: string[] = []
   try {
     if (GLib.file_test(path, GLib.FileTest.EXISTS)) {
@@ -46,6 +47,7 @@ export function createWorldClocks() {
     catalog,
     saved,
     error,
+    coordinates: (id: string) => zones.get(id)?.coordinates ?? null,
     add(id: string) {
       if (!available.has(id) || saved.peek().includes(id)) return false
       return save([...saved.peek(), id])

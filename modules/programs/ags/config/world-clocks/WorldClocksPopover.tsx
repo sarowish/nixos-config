@@ -1,200 +1,20 @@
-import { createBinding, createEffect, createMemo, For, onCleanup, type Accessor } from "ags"
-import { Gdk, Gtk } from "ags/gtk4"
+import { createBinding, createEffect, createMemo, onCleanup, type Accessor } from "ags"
+import { Gtk } from "ags/gtk4"
 import GLib from "gi://GLib?version=2.0"
-import Pango from "gi://Pango?version=1.0"
 import type { createWorldClocks } from "../services/world-clocks"
-import { dayHint, matchesZone, zoneName } from "../services/world-clocks-state"
-import PopupWindow, { above } from "../widgets/PopupWindow"
+import { matchesZone, zoneName } from "../services/world-clocks-state"
+import PopupWindow, { above, barBounds } from "../widgets/PopupWindow"
+import { ClockTiles, LocalClock } from "./ClockTiles"
+import { tileGap } from "./TileLayout"
 
 type WorldClocks = ReturnType<typeof createWorldClocks>
+
+// The space that the popup keeps from the bar and from the top of the screen.
+const screenGap = 8
 
 function clockDetail(time: GLib.DateTime, detail: string) {
   const offset = time.format("UTC%:z") ?? ""
   return detail ? `${offset} · ${detail}` : offset
-}
-
-function clearDropIndicator(row: Gtk.Widget) {
-  row.remove_css_class("drop-before")
-  row.remove_css_class("drop-after")
-}
-
-function ClockRow({
-  now,
-  id,
-  clocks,
-}: {
-  now: Accessor<GLib.DateTime>
-  id?: string
-  clocks: WorldClocks
-}) {
-  const zone = id ? GLib.TimeZone.new_identifier(id) : null
-  const time = createMemo(() => (zone ? now().to_timezone(zone)! : now()))
-  const name = createMemo(() => zoneName(id ?? time().get_timezone().get_identifier()))
-  return (
-    <box
-      name={id}
-      class={
-        id ? "clock-row" : clocks.saved((ids) => `clock-row local${ids.length ? " separated" : ""}`)
-      }
-      spacing={12}
-      cursor={id ? Gdk.Cursor.new_from_name("grab", null) : null}
-    >
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={3} hexpand valign={Gtk.Align.CENTER}>
-        <label
-          class="clock-name"
-          xalign={0}
-          ellipsize={Pango.EllipsizeMode.END}
-          maxWidthChars={20}
-          label={name((value) => value.city)}
-        />
-        <label
-          class="clock-detail"
-          xalign={0}
-          ellipsize={Pango.EllipsizeMode.END}
-          maxWidthChars={24}
-          label={createMemo(() => clockDetail(time(), id ? name().region : "Local time"))}
-        />
-      </box>
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={3} valign={Gtk.Align.CENTER}>
-        <label class="clock-time" xalign={1} label={time((value) => value.format("%H:%M") ?? "")} />
-        <label
-          class="day-hint"
-          xalign={1}
-          heightRequest={13}
-          label={createMemo(() => dayHint(now().format("%F")!, time().format("%F")!))}
-        />
-      </box>
-      {id ? (
-        <button
-          class="remove"
-          valign={Gtk.Align.CENTER}
-          tooltipText={`Remove ${zoneName(id).city}`}
-          cursor={Gdk.Cursor.new_from_name("pointer", null)}
-          onClicked={() => clocks.remove(id)}
-        >
-          <image iconName="window-close-symbolic" pixelSize={12} />
-        </button>
-      ) : (
-        <box widthRequest={24} />
-      )}
-    </box>
-  )
-}
-
-function SavedClocks({ now, clocks }: { now: Accessor<GLib.DateTime>; clocks: WorldClocks }) {
-  const list = (
-    <box orientation={Gtk.Orientation.VERTICAL}>
-      <For each={clocks.saved}>{(id) => <ClockRow now={now} clocks={clocks} id={id} />}</For>
-    </box>
-  ) as Gtk.Box
-  let drag: { row: Gtk.Widget; x: number; y: number; active: boolean } | undefined
-  let target: { row: Gtk.Widget; after: boolean } | undefined
-  let tick: number | undefined
-
-  function clearTarget() {
-    if (target) clearDropIndicator(target.row)
-    target = undefined
-  }
-  function cancel() {
-    drag?.row.remove_css_class("dragging")
-    drag?.row.set_cursor_from_name("grab")
-    drag = undefined
-    clearTarget()
-    if (tick !== undefined) scroller.remove_tick_callback(tick)
-    tick = undefined
-  }
-  function updateTarget(x: number, y: number) {
-    clearTarget()
-    if (x < 0 || x >= list.get_width() || y < 0 || y >= scroller.get_height()) return
-    for (let row = list.get_first_child(); row; row = row.get_next_sibling()) {
-      const [ok, bounds] = row.compute_bounds(scroller)
-      if (!ok || y < bounds.get_y() || y >= bounds.get_y() + bounds.get_height()) continue
-      const after = y >= bounds.get_y() + bounds.get_height() / 2
-      target = { row, after }
-      row.add_css_class(after ? "drop-after" : "drop-before")
-      return
-    }
-  }
-  const gesture = (
-    <Gtk.GestureDrag
-      button={1}
-      propagationPhase={Gtk.PropagationPhase.CAPTURE}
-      onDragBegin={(gesture, x, y) => {
-        cancel()
-        let row = scroller.pick(x, y, Gtk.PickFlags.DEFAULT)
-        const picked = row
-        while (row && row.get_parent() !== list) row = row.get_parent()
-        const remove = row?.get_last_child()
-        if (!row || picked === remove || (remove && picked?.is_ancestor(remove))) {
-          gesture.set_state(Gtk.EventSequenceState.DENIED)
-          return
-        }
-        drag = { row, x, y, active: false }
-      }}
-      onDragUpdate={(gesture, dx, dy) => {
-        if (!drag) return
-        if (!drag.active) {
-          if (!scroller.drag_check_threshold(drag.x, drag.y, drag.x + dx, drag.y + dy)) return
-          drag.active = true
-          drag.row.add_css_class("dragging")
-          drag.row.set_cursor_from_name("grabbing")
-          gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-          let lastFrame = 0
-          tick = scroller.add_tick_callback((_widget, clock) => {
-            const frame = clock.get_frame_time()
-            const elapsed = lastFrame ? Math.min((frame - lastFrame) / 1_000_000, 0.05) : 0
-            lastFrame = frame
-            const [, dx, dy] = gesture.get_offset()
-            const x = drag!.x + dx
-            const y = drag!.y + dy
-            if (x >= 0 && x < list.get_width() && y >= 0 && y < scroller.get_height()) {
-              const edge = 24
-              const speed = y < edge ? y - edge : Math.max(0, y - scroller.get_height() + edge)
-              const adjustment = scroller.vadjustment
-              adjustment.value = Math.max(
-                adjustment.lower,
-                Math.min(
-                  adjustment.upper - adjustment.page_size,
-                  adjustment.value + speed * 20 * elapsed,
-                ),
-              )
-            }
-            updateTarget(x, y)
-            return true
-          })
-        }
-        updateTarget(drag.x + dx, drag.y + dy)
-      }}
-      onDragEnd={(gesture, dx, dy) => {
-        const source = drag
-        const event = gesture.get_current_event()?.get_event_type()
-        const released = event === Gdk.EventType.BUTTON_RELEASE || event === Gdk.EventType.TOUCH_END
-        if (source?.active && released) updateTarget(source.x + dx, source.y + dy)
-        const drop = target
-        cancel()
-        if (source?.active && released && drop)
-          clocks.move(source.row.name, drop.row.name, drop.after)
-      }}
-      onCancel={cancel}
-    />
-  ) as Gtk.GestureDrag
-  // A local gesture works inside the popover's grab without starting a Wayland data transfer.
-  const scroller = (
-    <scrolledwindow
-      hscrollbarPolicy={Gtk.PolicyType.NEVER}
-      vscrollbarPolicy={Gtk.PolicyType.AUTOMATIC}
-      overlayScrolling={false}
-      propagateNaturalHeight
-      maxContentHeight={260}
-      visible={clocks.saved((ids) => ids.length > 0)}
-      onUnmap={cancel}
-    >
-      {gesture}
-      {list}
-    </scrolledwindow>
-  ) as Gtk.ScrolledWindow
-  onCleanup(cancel)
-  return scroller
 }
 
 export default function WorldClocksPopover({
@@ -300,36 +120,28 @@ export default function WorldClocksPopover({
     filter.set_filter_func(null)
   })
 
+  const tiles = ClockTiles({
+    now: current,
+    clocks,
+    onAdd: () => {
+      search.text = ""
+      filter.changed(Gtk.FilterChange.DIFFERENT)
+      stack.visible_child_name = "picker"
+      search.grab_focus()
+    },
+  })
   stack.add_named(
     (
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={8}>
-        <box spacing={12}>
-          <label class="heading" label="World clocks" xalign={0} hexpand />
-          <button
-            class="add-clock"
-            sensitive={clocks.catalog.length > 0}
-            onClicked={() => {
-              search.text = ""
-              filter.changed(Gtk.FilterChange.DIFFERENT)
-              stack.visible_child_name = "picker"
-              search.grab_focus()
-            }}
-          >
-            <box spacing={5}>
-              <image iconName="list-add-symbolic" pixelSize={14} />
-              <label label="Add clock" />
-            </box>
-          </button>
-        </box>
-        <ClockRow now={current} clocks={clocks} />
-        <SavedClocks now={current} clocks={clocks} />
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={tileGap}>
+        <LocalClock now={current} clocks={clocks} />
+        {tiles}
       </box>
     ) as Gtk.Widget,
     "clocks",
   )
   stack.add_named(
     (
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={12}>
+      <box class="picker" orientation={Gtk.Orientation.VERTICAL} spacing={12}>
         <box spacing={8}>
           <button
             class="back"
@@ -364,9 +176,6 @@ export default function WorldClocksPopover({
     "picker",
   )
 
-  createEffect(() => {
-    if (open()) stack.visible_child_name = "clocks"
-  })
   const card = (
     <box
       class="world-clocks-card SoftCard"
@@ -384,9 +193,23 @@ export default function WorldClocksPopover({
       />
     </box>
   ) as Gtk.Box
+  // The tiles scroll when there are more than fit between the bar and the top of the screen.
+  function limitHeight() {
+    const bar = barBounds(anchor)
+    if (!bar) return
+    const height = (widget: Gtk.Widget) => widget.measure(Gtk.Orientation.VERTICAL, -1)[1]
+    tiles.max_content_height = -1
+    const others = height(card) - height(tiles)
+    tiles.max_content_height = Math.max(120, Math.floor(bar.y) - 2 * screenGap - others)
+  }
+  createEffect(() => {
+    if (!open()) return
+    stack.visible_child_name = "clocks"
+    limitHeight()
+  })
   const stopped = search.connect("stop-search", onClose)
   onCleanup(() => search.disconnect(stopped))
-  return PopupWindow({
+  const popup = PopupWindow({
     place: above(anchor),
     child: card,
     open,
@@ -395,4 +218,8 @@ export default function WorldClocksPopover({
     name: "world-clocks",
     className: "WorldClocksPopover",
   })
+  // GTK focuses the first button of a new window, which removes a clock.
+  const shown = popup.window.connect_after("show", () => popup.window.set_focus(null))
+  onCleanup(() => popup.window.disconnect(shown))
+  return popup
 }

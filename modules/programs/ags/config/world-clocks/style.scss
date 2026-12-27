@@ -1,70 +1,159 @@
+@use "../styles/soft" as soft;
+
 window.WorldClocksPopover {
   padding: 0;
   margin: 0;
   background: transparent;
 
+  $inset: 8px;
+  $tile-radius: soft.inner-radius($inset);
+
   .world-clocks-card {
-    min-width: 286px;
-    padding: 16px;
+    min-width: 316px;
+    padding: $inset 0 $inset $inset;
+  }
+  // The scrollbar goes in the space beside the tiles.
+  .local,
+  .tiles,
+  .picker,
+  .error {
+    margin-right: $inset;
   }
 
-  .heading {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  button {
-    min-width: 26px;
-    min-height: 26px;
-    border-radius: 8px;
-  }
-  .add-clock {
-    padding: 0 6px;
-    font-size: 12px;
-    color: var(--pastel);
-  }
-  .clock-row {
-    padding: 8px 0;
-
-    &.dragging {
-      opacity: 0.4;
-    }
-    &.drop-before {
-      box-shadow: inset 0 2px var(--pastel);
-    }
-    &.drop-after {
-      box-shadow: inset 0 -2px var(--pastel);
-    }
-  }
   .clock-name {
-    font-size: 14px;
     font-weight: 500;
-    color: var(--text);
-  }
-  .clock-detail,
-  .day-hint {
-    font-size: 11px;
-    color: var(--text-muted);
   }
   .clock-time {
-    font-size: 22px;
-    font-weight: 600;
+    font-weight: 500;
     font-feature-settings: "tnum";
   }
+  .day-line {
+    color: color-mix(in srgb, var(--pastel) 88%, var(--tile));
+  }
+
   .local {
-    &.separated {
-      border-bottom: 1px solid var(--inset);
+    --tile: var(--inset);
+    border-radius: $tile-radius;
+    background: var(--tile);
+
+    .content {
+      padding: 12px 16px 30px;
+    }
+    &.neutral .content {
+      padding-bottom: 12px;
+    }
+    .clock-name {
+      font-size: 15px;
+    }
+    .clock-detail {
+      font-size: 12px;
+      color: var(--text-muted);
     }
     .clock-time {
-      color: var(--pastel);
+      font-size: 42px;
+      letter-spacing: -0.5px;
     }
   }
-  .remove {
-    min-width: 24px;
-    min-height: 24px;
-    color: var(--text-muted);
+
+  .tile {
+    border-radius: $tile-radius;
+    background: var(--tile);
+
+    // Lit by the sun, in the dark, or in a time zone that belongs to no place.
+    &.day {
+      --tile: color-mix(in srgb, var(--pastel) 24%, var(--surface));
+    }
+    &.night {
+      --tile: color-mix(in srgb, @background 88%, #000000);
+    }
+    &.neutral {
+      --tile: color-mix(in srgb, var(--pastel) 9%, var(--surface));
+
+      .content {
+        padding-bottom: 11px;
+      }
+    }
+    &.dragging {
+      opacity: 0.4;
+
+      .remove {
+        opacity: 0;
+      }
+    }
+
+    .content {
+      padding: 11px 12px 29px;
+    }
+    .clock-name {
+      font-size: 13.5px;
+    }
+    .clock-time {
+      font-size: 24px;
+    }
+    // Two lines of details are as tall as the time, so that all rows have the same height.
+    .clock-detail {
+      margin-top: -3px;
+      padding-bottom: 4px;
+      font-size: 12px;
+      line-height: 14px;
+      font-feature-settings: "tnum";
+      color: color-mix(in srgb, var(--text) 74%, var(--tile));
+    }
   }
-  .remove:hover {
-    color: var(--text);
+
+  // Shows on which side of a tile a dragged clock would go.
+  .drop-mark {
+    min-width: 3px;
+    margin: 12px 4px;
+    border-radius: 2px;
+    background: var(--pastel);
+    opacity: 0;
+  }
+  .drop-before .drop-mark.before,
+  .drop-after .drop-mark.after {
+    opacity: 1;
+  }
+
+  .remove {
+    min-width: 22px;
+    min-height: 22px;
+    margin: 7px;
+    border-radius: 11px;
+    background: var(--surface);
+
+    &:hover {
+      background: var(--inset-strong);
+    }
+  }
+
+  .add-clock {
+    min-height: 40px;
+    border: 2px dashed color-mix(in srgb, var(--pastel) 28%, transparent);
+    border-radius: $tile-radius;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--pastel);
+  }
+
+  .picker {
+    padding: 8px;
+
+    button {
+      min-width: 26px;
+      min-height: 26px;
+      border-radius: 8px;
+    }
+    .heading {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .clock-name {
+      font-size: 14px;
+    }
+    .clock-detail {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
   }
   .empty,
   .error {
@@ -100,7 +189,7 @@ window.WorldClocksPopover {
   scrollbar.vertical {
     min-width: 4px;
     padding: 0;
-    margin-left: 6px;
+    margin: 0 2px;
     border: none;
     background: transparent;
     box-shadow: none;
