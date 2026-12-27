@@ -11,7 +11,7 @@ export default function SinkPanel({
 }) {
   return (
     <box
-      class="sink-panel"
+      class="sink-panel SoftCard"
       visible={visible ?? volumeOsd.mode.as((mode) => mode !== "volume")}
       orientation={Gtk.Orientation.VERTICAL}
       valign={Gtk.Align.CENTER}

@@ -1,16 +1,11 @@
 window.WorldClocksPopover {
   padding: 0;
   margin: 0;
-  color: #{"@foreground"};
   background: transparent;
-  font-family: "Fira Sans";
 
   .world-clocks-card {
     min-width: 286px;
     padding: 16px;
-    border: 5px solid #{"@background"};
-    border-radius: 20px;
-    background: #{"alpha(mix(@background, @foreground, 0.08), 0.8)"};
   }
 
   .heading {
@@ -20,25 +15,12 @@ window.WorldClocksPopover {
   button {
     min-width: 26px;
     min-height: 26px;
-    padding: 0;
-    border: none;
     border-radius: 8px;
-    color: inherit;
-    background: transparent;
-    box-shadow: none;
-    text-shadow: none;
-    &:hover {
-      background: #{"alpha(@accent, 0.1)"};
-    }
-    &:focus-visible {
-      outline: 2px solid #{"@accent"};
-      outline-offset: 2px;
-    }
   }
   .add-clock {
     padding: 0 6px;
     font-size: 12px;
-    color: #{"@accent"};
+    color: var(--pastel);
   }
   .clock-row {
     padding: 8px 0;
@@ -47,21 +29,21 @@ window.WorldClocksPopover {
       opacity: 0.4;
     }
     &.drop-before {
-      box-shadow: inset 0 2px #{"@accent"};
+      box-shadow: inset 0 2px var(--pastel);
     }
     &.drop-after {
-      box-shadow: inset 0 -2px #{"@accent"};
+      box-shadow: inset 0 -2px var(--pastel);
     }
   }
   .clock-name {
     font-size: 14px;
     font-weight: 500;
-    color: #{"@foreground"};
+    color: var(--text);
   }
   .clock-detail,
   .day-hint {
     font-size: 11px;
-    color: #{"alpha(@foreground, 0.55)"};
+    color: var(--text-muted);
   }
   .clock-time {
     font-size: 22px;
@@ -70,48 +52,48 @@ window.WorldClocksPopover {
   }
   .local {
     &.separated {
-      border-bottom: 1px solid #{"alpha(@foreground, 0.08)"};
+      border-bottom: 1px solid var(--inset);
     }
     .clock-time {
-      color: #{"@accent"};
+      color: var(--pastel);
     }
   }
   .remove {
     min-width: 24px;
     min-height: 24px;
-    color: #{"alpha(@foreground, 0.45)"};
+    color: var(--text-muted);
   }
   .remove:hover {
-    color: #{"@foreground"};
+    color: var(--text);
   }
   .empty,
   .error {
     font-size: 12px;
-    color: #{"alpha(@foreground, 0.65)"};
+    color: var(--text-muted);
   }
   entry.search {
     min-height: 32px;
     padding: 0 8px;
-    border: 1px solid #{"alpha(@foreground, 0.12)"};
+    border: 1px solid transparent;
     border-radius: 8px;
-    color: #{"@foreground"};
-    background: #{"alpha(@background, 0.5)"};
+    color: var(--text);
+    background: var(--inset);
     font-size: 13px;
     &:focus-within {
-      border-color: #{"alpha(@accent, 0.65)"};
+      border-color: var(--pastel);
       box-shadow: none;
       outline: none;
     }
   }
   listview {
-    color: #{"@foreground"};
+    color: var(--text);
     background: transparent;
     row {
       padding: 9px 6px;
       border-radius: 8px;
       &:hover,
       &:focus-visible {
-        background: #{"alpha(@accent, 0.1)"};
+        background: var(--inset);
       }
     }
   }
@@ -136,17 +118,17 @@ window.WorldClocksPopover {
       margin: 0;
       border: none;
       border-radius: 4px;
-      background: #{"alpha(@foreground, 0.2)"};
+      background: var(--inset-strong);
       box-shadow: none;
     }
     &:hover slider {
-      background: #{"alpha(@accent, 0.65)"};
+      background: var(--pastel);
     }
     &:active slider {
-      background: #{"@accent"};
+      background: var(--pastel);
     }
   }
   .add-icon {
-    color: #{"@accent"};
+    color: var(--pastel);
   }
 }

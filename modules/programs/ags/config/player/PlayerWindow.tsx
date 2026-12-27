@@ -19,6 +19,7 @@ export default function PlayerWindow({
     place: above(anchor, { align: "start" }),
     child: Player({ mpd }),
     open,
+    motion: "grow",
     onClose,
     name: "player",
     className: "Player",

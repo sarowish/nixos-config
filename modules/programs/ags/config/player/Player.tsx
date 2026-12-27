@@ -50,10 +50,9 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
 
   return (
     <box
-      class="player-card"
+      class="player-card SoftCard"
       orientation={Gtk.Orientation.VERTICAL}
       widthRequest={320}
-      overflow={Gtk.Overflow.HIDDEN}
       onUnmap={cancelSeek}
     >
       <box class="player-content" orientation={Gtk.Orientation.VERTICAL}>

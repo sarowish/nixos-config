@@ -4,6 +4,8 @@ import { Astal, Gdk, Gtk } from "ags/gtk4"
 import Cairo from "cairo"
 import Graphene from "gi://Graphene?version=1.0"
 import { popupPlacement, type Rectangle } from "./popup-placement"
+import { PopupFrame, shadowRoom } from "./PopupFrame"
+import { arrivingMs, leavingMs, popupFrame } from "./popup-motion"
 import { registerOverlay } from "./overlays"
 
 const maxFrameStep = 24_000
@@ -29,7 +31,7 @@ export function barBounds(widget: Gtk.Widget): Rectangle | undefined {
   }
 }
 
-// Places the card above a bar widget, rising into place as it opens.
+// Places the card above a bar widget.
 export function above(
   anchor: Gtk.Widget,
   {
@@ -42,7 +44,7 @@ export function above(
     bounds?: () => Rectangle | undefined
   } = {},
 ): Place {
-  return (width, height, progress) => {
+  return (width, height) => {
     const monitor = (anchor.get_root() as Astal.Window | null)?.gdkmonitor
     const anchorBounds = bounds()
     if (!monitor || !anchorBounds) return
@@ -53,7 +55,7 @@ export function above(
       monitor.get_geometry().width,
       align,
     )
-    return { monitor, x, y: y + 6 * (1 - progress) }
+    return { monitor, x, y }
   }
 }
 
@@ -69,9 +71,9 @@ export default function PopupWindow({
   overlayGroup,
   onVisibilityChanged,
   onOpenSettled,
+  motion = "fade",
   duration = 180,
   closeDuration = duration,
-  fade = true,
   size,
   canDismiss = () => true,
 }: {
@@ -87,9 +89,15 @@ export default function PopupWindow({
   overlayGroup?: symbol
   onVisibilityChanged?: (visible: boolean) => void
   onOpenSettled?: () => void
+  // How the card appears and disappears:
+  // - "grow" scales it from its bottom edge, for popups that open above the bar.
+  // - "slide" only moves it, along the path that `place` gives.
+  // - "fade" also moves it along that path. The compositor draws the shadow and the blur of these.
+  // The cards of the first two draw their own shadow, in room that the window adds around them.
+  motion?: "grow" | "slide" | "fade"
+  // For "slide" and "fade".
   duration?: number
   closeDuration?: number
-  fade?: boolean
   // Fixed dimensions for modals whose natural label width should not size the window.
   // Also stops frame ticks once the open animation finishes.
   size?: () => { width: number; height: number }
@@ -99,6 +107,9 @@ export default function PopupWindow({
   const dismissOthers = passive ? undefined : registerOverlay(() => onClose?.(), overlayGroup)
   let tick: { widget: Gtk.Widget; id: number } | undefined
   let progress = 0
+  // How long a growing card has been opening and closing, in milliseconds.
+  let arrived = 0
+  let left = 0
   let from = 0
   let target = 0
   let elapsedUs = 0
@@ -110,6 +121,9 @@ export default function PopupWindow({
   let cardWidth = 0
   let cardHeight = 0
   let cancelHandoff: (() => void) | undefined
+  const frame = motion === "fade" ? null : new PopupFrame()
+  frame?.setup(child)
+  const room = frame ? shadowRoom : { x: 0, top: 0, bottom: 0 }
   const closingCard = new Gtk.Picture({ visible: false, can_target: false })
   const backdropContent = new Gtk.Fixed()
   backdropContent.put(closingCard, 0, 0)
@@ -157,7 +171,7 @@ export default function PopupWindow({
         Astal.WindowAnchor.TOP |
         (edge === "right" ? Astal.WindowAnchor.RIGHT : Astal.WindowAnchor.LEFT)
       }
-      opacity={0}
+      opacity={frame ? 1 : 0}
     >
       {!passive && (
         <Gtk.EventControllerKey
@@ -168,14 +182,14 @@ export default function PopupWindow({
           }}
         />
       )}
-      {child}
+      {frame ?? child}
     </window>
   ) as Astal.Window
   app.add_window(backdrop)
   app.add_window(window)
   // Observe the window continuously so its last painted frame survives widget
   // invalidations right before closing (such as sensitivity or label changes).
-  const windowPaintable = new Gtk.WidgetPaintable({ widget: window })
+  const windowPaintable = new Gtk.WidgetPaintable({ widget: frame ? null : window })
   if (!passive) {
     const closeRequest = window.connect("close-request", () => {
       if (target) onClose?.()
@@ -188,8 +202,12 @@ export default function PopupWindow({
     const interactive = !passive && target === 1
     const keymode = interactive ? Astal.Keymode.EXCLUSIVE : Astal.Keymode.NONE
     if (window.keymode !== keymode) window.keymode = keymode
-    for (const popup of [window, backdrop])
-      popup.get_surface()?.set_input_region(interactive ? null : new Cairo.Region())
+    const region = new Cairo.Region()
+    // Clicks in the room for the shadow go to the backdrop.
+    if (interactive && frame)
+      region.unionRectangle({ x: room.x, y: room.top, width: cardWidth, height: cardHeight })
+    window.get_surface()?.set_input_region(interactive && !frame ? null : region)
+    backdrop.get_surface()?.set_input_region(interactive ? null : new Cairo.Region())
   }
   for (const popup of [window, backdrop]) {
     let disconnectLayout: (() => void) | undefined
@@ -264,7 +282,7 @@ export default function PopupWindow({
       backdrop.set_default_size(screen.width, screen.height)
       window.set_default_size(width, height)
     } else {
-      window.set_size_request(width, height)
+      window.set_size_request(width + 2 * room.x, height + room.top + room.bottom)
     }
     cardWidth = width
     cardHeight = height
@@ -272,10 +290,11 @@ export default function PopupWindow({
     cardY = placement.y
     // Keep one column onscreen so Wayland continues sending frame callbacks.
     // A negative margin preserves the card's width while it slides offscreen.
+    const hidden = 1 - width - 2 * room.x
     if (edge === "right")
-      window.margin_right = Math.max(1 - width, Math.round(screen.width - cardX - width))
-    else window.margin_left = Math.max(1 - width, Math.round(cardX))
-    window.margin_top = Math.round(cardY)
+      window.margin_right = Math.max(hidden, Math.round(screen.width - cardX - width - room.x))
+    else window.margin_left = Math.max(hidden, Math.round(cardX - room.x))
+    window.margin_top = Math.round(cardY - room.top)
   }
 
   function layout() {
@@ -287,20 +306,21 @@ export default function PopupWindow({
 
   // Blur follows the surface, so slides can animate the real window. Fades
   // need the snapshot handoff because GTK opacity cannot fade compositor blur.
-  const handoff = fade
+  const handoff = motion === "fade"
   let shown = false
 
   function finishClose() {
     clearHandoff()
     clearTick()
-    progress = 0
+    progress = arrived = left = 0
     target = 0
     openSettled = false
     updateInput()
     closingCard.set_visible(false)
     closingCard.paintable = null
-    window.opacity = 0
+    if (!frame) window.opacity = 0
     window.set_visible(false)
+    frame?.thaw()
     backdrop.set_visible(false)
     if (shown) {
       shown = false
@@ -312,6 +332,8 @@ export default function PopupWindow({
     clearHandoff()
     clearTick()
     progress = 1
+    arrived = arrivingMs
+    left = 0
     const placement = measurePlacement(1)
     if (!placement) return false
     if (activeMonitor && activeMonitor !== placement.monitor) {
@@ -325,6 +347,7 @@ export default function PopupWindow({
     closingCard.set_visible(false)
     closingCard.paintable = null
     window.opacity = 1
+    if (motion === "grow") frame?.show_frame(popupFrame(arrived, left))
     updateInput()
     if (!shown) {
       shown = true
@@ -339,6 +362,32 @@ export default function PopupWindow({
         return true
       })
       tick = { widget: window, id }
+    }
+    return true
+  }
+
+  function settle() {
+    if (openSettled) return
+    openSettled = true
+    onOpenSettled?.()
+  }
+
+  // Moves a growing card on by some milliseconds. A card that opens again while it closes first
+  // comes back the way it was leaving.
+  function grow(ms: number) {
+    if (!target) left = Math.min(leavingMs, left + ms)
+    else if (left > 0) left = Math.max(0, left - ms)
+    else arrived = Math.min(arrivingMs, arrived + ms)
+    if (!target && left === leavingMs) {
+      finishClose()
+      return false
+    }
+    const next = popupFrame(arrived, left)
+    progress = next.reach
+    frame?.show_frame(next)
+    if (target) {
+      layout()
+      if (arrived === arrivingMs) settle()
     }
     return true
   }
@@ -361,7 +410,7 @@ export default function PopupWindow({
       if (activeMonitor && activeMonitor !== placement.monitor) {
         clearHandoff()
         clearTick()
-        progress = 0
+        progress = arrived = left = 0
         closingCard.set_visible(false)
         closingCard.paintable = null
         window.set_visible(false)
@@ -383,7 +432,9 @@ export default function PopupWindow({
       from = progress
       elapsedUs = 0
       lastFrame = 0
-      window.opacity = fade ? progress : 1
+      window.opacity = handoff ? progress : 1
+      if (motion === "grow") frame?.show_frame(popupFrame(arrived, left))
+      frame?.thaw()
       updateInput()
       if (!shown) {
         shown = true
@@ -403,6 +454,8 @@ export default function PopupWindow({
         height > 0
           ? captureWindow()
           : null
+      // The card keeps its last look, even if closing changes what is on it.
+      if (frame && animationsEnabled() && window.get_mapped()) frame.freeze()
       clearHandoff()
       clearTick()
       from = progress
@@ -439,14 +492,16 @@ export default function PopupWindow({
     const ticker = next || !handoff ? window : backdrop
     const id = ticker.add_tick_callback((_widget, clock) => {
       const now = clock.get_frame_time()
-      if (lastFrame) elapsedUs += Math.min(Math.max(0, now - lastFrame), maxFrameStep)
+      const passed = lastFrame ? Math.min(Math.max(0, now - lastFrame), maxFrameStep) : 0
+      elapsedUs += passed
       lastFrame = now
+      if (motion === "grow") return grow(passed / 1000)
       const total = (target ? duration : closeDuration) * 1000
       const elapsed = total > 0 ? Math.min(1, elapsedUs / total) : 1
-      const eased = !target && fade ? 1 - (1 - elapsed) ** 2 : 1 - (1 - elapsed) ** 3
+      const eased = !target && handoff ? 1 - (1 - elapsed) ** 2 : 1 - (1 - elapsed) ** 3
       progress = from + (target - from) * eased
       if (target || !handoff) {
-        window.opacity = fade ? progress : 1
+        window.opacity = handoff ? progress : 1
         layout()
       } else {
         closingCard.opacity = from > 0 ? progress / from : 0
@@ -455,10 +510,7 @@ export default function PopupWindow({
       }
       if (elapsed < 1) return true
       if (target) {
-        if (!openSettled) {
-          openSettled = true
-          onOpenSettled?.()
-        }
+        settle()
         if (!size) return true
         tick = undefined
         return false
@@ -472,6 +524,7 @@ export default function PopupWindow({
     clearHandoff()
     clearTick()
     windowPaintable.widget = null
+    frame?.teardown()
     if (shown) onVisibilityChanged?.(false)
     window.destroy()
     backdrop.destroy()

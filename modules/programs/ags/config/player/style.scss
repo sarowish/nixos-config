@@ -1,23 +1,17 @@
 window.Player {
   padding: 0;
   margin: 0;
-  color: #{"@foreground"};
-  font-family: "Fira Sans Book", "Nerd Fonts";
   background: transparent;
 
-  .player-card {
-    border: 5px solid #{"@background"};
-    border-radius: 14px;
-    background: #{"alpha(mix(@background, @foreground, 0.12), 0.8)"};
-  }
   .player-content {
-    padding: 11px;
+    padding: 16px;
   }
   .cover {
     border-radius: 9px;
-    background: #{"@background"};
+    background: var(--inset);
   }
   .missing-cover {
+    font-family: "Nerd Fonts";
     font-size: 64px;
     opacity: 0.5;
   }
@@ -39,27 +33,13 @@ window.Player {
   }
 
   button {
-    padding: 0;
     min-width: 34px;
     min-height: 34px;
-    border: none;
     border-radius: 24px;
-    color: inherit;
-    background: transparent;
-    box-shadow: none;
-    text-shadow: none;
     transition:
       background-color 160ms ease-out,
       opacity 160ms ease-out;
 
-    &:hover,
-    &:focus-visible {
-      background: #{"alpha(@foreground, 0.06)"};
-    }
-    &:focus-visible {
-      outline: 2px solid #{"@accent"};
-      outline-offset: 3px;
-    }
     &:disabled {
       opacity: 0.4;
     }
@@ -78,12 +58,12 @@ window.Player {
   .transport .play {
     min-width: 60px;
     min-height: 44px;
-    color: #{"@background"};
-    background: #{"@accent"};
+    color: var(--on-pastel);
+    background: var(--pastel);
 
     &:hover,
     &:focus-visible {
-      background: #{"mix(@accent, @foreground, 0.18)"};
+      background: color-mix(in srgb, var(--pastel), #ffffff 18%);
     }
   }
 
@@ -93,10 +73,10 @@ window.Player {
       min-height: 6px;
       border: none;
       border-radius: 3px;
-      background: #{"@background"};
+      background: var(--inset-strong);
     }
     highlight {
-      background: #{"@accent"};
+      background: var(--pastel);
       border: none;
       min-height: 6px;
       border-radius: 3px;
@@ -106,7 +86,7 @@ window.Player {
       min-height: 10px;
       margin: -2px;
       padding: 0;
-      background: #{"@accent"};
+      background: var(--pastel);
       border: none;
       box-shadow: none;
       opacity: 0;

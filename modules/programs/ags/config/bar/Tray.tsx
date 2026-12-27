@@ -3,7 +3,12 @@ import { Gtk, Gdk } from "ags/gtk4"
 import AstalTray from "gi://AstalTray?version=0.1"
 
 function TrayItem({ item }: { item: AstalTray.TrayItem }) {
-  const menu = new Gtk.PopoverMenu({ has_arrow: false, position: Gtk.PositionType.TOP })
+  const menu = new Gtk.PopoverMenu({
+    css_classes: ["SoftMenu"],
+    has_arrow: false,
+    position: Gtk.PositionType.TOP,
+  })
+  menu.set_offset(0, -8)
   function openMenu() {
     item.about_to_show()
     if (item.menu_model) menu.popup()

@@ -2,6 +2,7 @@ import { createComputed } from "ags"
 import { Gdk, Gtk } from "ags/gtk4"
 import type { createVolumeOsd } from "../services/volume-osd"
 import PopupWindow from "../widgets/PopupWindow"
+import { shadowRoom } from "../widgets/PopupFrame"
 import VolumeTrack from "./VolumeTrack"
 import SinkPanel from "./SinkPanel"
 
@@ -34,8 +35,8 @@ export default function VolumeOsd({
       className: "VolumeOsd",
       passive: true,
       onVisibilityChanged,
+      motion: "slide",
       duration: 220,
-      fade: false,
       edge: "right",
       place: (width, height, progress) => {
         const screen = monitor.get_geometry()
@@ -46,7 +47,7 @@ export default function VolumeOsd({
         const right = 12 + (panel === "sink" ? trackWidth + gap : 0)
         return {
           monitor,
-          x: screen.width - right - width + (groupWidth + 12) * (1 - progress),
+          x: screen.width - right - width + (groupWidth + 12 + shadowRoom.x) * (1 - progress),
           y: (screen.height - height) / 2,
         }
       },

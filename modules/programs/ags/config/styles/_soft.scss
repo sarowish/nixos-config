@@ -1,0 +1,155 @@
+// The look that the popups share. Every shade comes from one colour, `--tone`. It is the shell's
+// accent unless a card sets its own with the `css` property.
+
+$card-radius: 24px;
+$menu-radius: 20px;
+// `shadowRoom` in widgets/PopupFrame.ts leaves room for this shadow.
+$shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+// Below 100% the wallpaper shows through the cards.
+$opacity: 100%;
+
+// The radius of a shape that follows the corner of a card from `$inset` further in.
+@function inner-radius($inset, $radius: $card-radius) {
+  @return $radius - $inset;
+}
+
+// A widget has to derive the shades itself, or be inside one that does: a widget that only sets
+// `--tone` keeps the shades of its parent.
+@mixin shades(
+  $tint: 11%,
+  $text: #f2eef5 92%,
+  $muted:
+    "color-mix(in srgb, color-mix(in srgb, #d9e0ee, var(--tone, @accent) 34%) 80%, transparent)"
+) {
+  --surface: color-mix(in srgb, @background, var(--tone, @accent) #{$tint});
+  --pastel: color-mix(in srgb, var(--tone, @accent), #ffffff 42%);
+  --on-pastel: color-mix(in srgb, var(--tone, @accent) 18%, #120b14);
+  --inset: color-mix(in srgb, var(--pastel) 13%, var(--surface));
+  --inset-strong: color-mix(in srgb, var(--pastel) 22%, var(--surface));
+  --text: color-mix(in srgb, #{$text}, var(--tone, @accent));
+  --text-muted: #{$muted};
+}
+
+@mixin surface($radius: $card-radius) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) #{$opacity}, transparent);
+  border: none;
+  border-radius: $radius;
+  box-shadow: $shadow;
+}
+
+.SoftCard {
+  @include shades;
+  @include surface;
+  font-family: "Fira Sans";
+
+  // For cards in the colour of a cover or an app, which has to show more than the accent does.
+  &.vivid {
+    @include shades(
+      $tint: 16%,
+      $text: #ffffff 86%,
+      $muted: "color-mix(in srgb, var(--tone, @accent) 46%, #c9cede)"
+    );
+  }
+
+  button {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    color: inherit;
+    background: transparent;
+    box-shadow: none;
+    text-shadow: none;
+    transition: background-color 120ms ease-out;
+
+    &:hover {
+      background: var(--inset);
+    }
+    &:active {
+      background: var(--inset-strong);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--pastel);
+      outline-offset: 2px;
+    }
+  }
+}
+
+@keyframes soft-menu-grow {
+  from {
+    transform: translateY(8px) scale(0.92);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes soft-menu-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+popover.SoftMenu {
+  @include shades;
+
+  > contents {
+    @include surface($menu-radius);
+    padding: 6px;
+    font-family: "Fira Sans";
+    font-size: 13.5px;
+    font-weight: 500;
+    // The menu grows like the other popups. GTK takes a closed popover off the screen at once.
+    transform-origin: 50% 100%;
+    animation:
+      soft-menu-grow 240ms cubic-bezier(0.33, 1, 0.68, 1),
+      soft-menu-appear 90ms linear;
+  }
+
+  modelbutton {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: inner-radius(6px, $menu-radius);
+    color: inherit;
+    background: transparent;
+    outline: none;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--on-pastel);
+      background: var(--pastel);
+    }
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+
+  separator {
+    min-height: 10px;
+    margin: 0;
+    background: transparent;
+  }
+
+  check,
+  radio {
+    margin-right: 10px;
+    min-width: 18px;
+    min-height: 18px;
+    border: none;
+    border-radius: 6px;
+    color: var(--on-pastel);
+    background: var(--inset-strong);
+    box-shadow: none;
+
+    &:checked {
+      background: var(--pastel);
+    }
+  }
+  radio {
+    border-radius: 9px;
+  }
+}

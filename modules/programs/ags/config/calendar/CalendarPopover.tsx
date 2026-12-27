@@ -77,7 +77,12 @@ export default function CalendarPopover({
   })
 
   const card = (
-    <box class="calendar-card" orientation={Gtk.Orientation.VERTICAL} spacing={11} sensitive={open}>
+    <box
+      class="calendar-card SoftCard"
+      orientation={Gtk.Orientation.VERTICAL}
+      spacing={11}
+      sensitive={open}
+    >
       <centerbox>
         <button
           $type="start"
@@ -115,6 +120,7 @@ export default function CalendarPopover({
     place: above(anchor),
     child: card,
     open,
+    motion: "grow",
     onClose,
     name: "calendar",
     className: "CalendarPopover",

@@ -94,7 +94,7 @@ export default function VolumeTrack({
 
   return (
     <box
-      class="track-edge"
+      class="track-edge SoftCard"
       $={(widget: Gtk.Box) => {
         let current = targetVolume()
         let from = current

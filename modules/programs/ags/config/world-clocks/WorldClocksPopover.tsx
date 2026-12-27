@@ -369,7 +369,7 @@ export default function WorldClocksPopover({
   })
   const card = (
     <box
-      class="world-clocks-card"
+      class="world-clocks-card SoftCard"
       orientation={Gtk.Orientation.VERTICAL}
       spacing={8}
       sensitive={open}
@@ -390,6 +390,7 @@ export default function WorldClocksPopover({
     place: above(anchor),
     child: card,
     open,
+    motion: "grow",
     onClose,
     name: "world-clocks",
     className: "WorldClocksPopover",
