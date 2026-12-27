@@ -37,6 +37,11 @@ layer-rule {
     }
 }
 
+layer-rule {
+    match namespace="^ags-wallpaper-preview-controls$"
+    geometry-corner-radius 24
+}
+
 // These draw their own shadows, in room around their cards that must not be blurred.
 layer-rule {
     match namespace="^ags-(launcher|wallpaper-(picker|color-picker))$"

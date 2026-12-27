@@ -6,6 +6,7 @@ import GLib from "gi://GLib?version=2.0"
 import Pango from "gi://Pango?version=1.0"
 import type { createWallpaperImages } from "../services/wallpaper-images"
 import { sampleWallpaper, type PixelImage } from "../services/wallpaper-colors"
+import type { createContrastNumbers } from "./ContrastNumbers"
 import { WallpaperMagnifier } from "./WallpaperMagnifier"
 import { createPreviewWallpapers, previewHandleHeight } from "./PreviewWallpapers"
 
@@ -51,10 +52,10 @@ export function createWallpaperPreview({
   paths: string[]
   images: ReturnType<typeof createWallpaperImages>
   colors: {
-    section: Gtk.Box
+    palette: Gtk.Widget
     custom: Gtk.ToggleButton
     value: Gtk.Box
-    ratings: Gtk.Label
+    numbers: ReturnType<typeof createContrastNumbers>
     current: () => string
     select: (hex: string, updateEditor?: boolean) => void
     ready: () => boolean
@@ -67,10 +68,10 @@ export function createWallpaperPreview({
   onLoadingChanged: () => void
 }) {
   const {
-    section: accentSection,
+    palette,
     custom,
     value: colorValue,
-    ratings,
+    numbers,
     current: getAccent,
     select: onColor,
     ready: canSample,
@@ -80,7 +81,7 @@ export function createWallpaperPreview({
   const content = bar.get_child()
   if (!content) throw new Error("The bar is unavailable for preview")
   const expanded = content.hexpand
-  const homes = [custom, colorValue, accentSection].map((widget) => ({
+  const homes = [palette, custom, colorValue, numbers.widget].map((widget) => ({
     widget,
     parent: widget.get_parent() as Gtk.Box,
     after: widget.get_prev_sibling(),
@@ -117,6 +118,7 @@ export function createWallpaperPreview({
       detach(widget)
       parent.insert_child_after(widget, after)
     }
+    numbers.stack(false)
     for (const dispose of disposers.reverse()) dispose()
   }
   try {
@@ -218,8 +220,8 @@ export function createWallpaperPreview({
     description.xalign = 1
     header.append(description)
     controls.append(header)
-    detach(accentSection)
-    controls.append(accentSection)
+    detach(palette)
+    controls.append(palette)
     const colorTools = new Gtk.Box({ spacing: 8, css_classes: ["preview-color-tools"] })
     detach(custom)
     colorTools.append(custom)
@@ -230,6 +232,9 @@ export function createWallpaperPreview({
     colorActions.set_start_widget(colorTools)
     colorActions.set_end_widget(colorValue)
     controls.append(colorActions)
+    detach(numbers.widget)
+    controls.append(numbers.widget)
+    numbers.stack(true)
     const compact = new Gtk.Box({
       orientation: Gtk.Orientation.VERTICAL,
       spacing: 8,
@@ -358,8 +363,8 @@ export function createWallpaperPreview({
         strip.setEnabled(false)
         colorActions.set_end_widget(null)
         compactRow.insert_child_after(colorValue, grip)
-        accentSection.remove(ratings)
-        compact.insert_child_after(ratings, compactRow)
+        controls.remove(numbers.widget)
+        compact.insert_child_after(numbers.widget, compactRow)
         sampleLayer.visible = true
         resizeControls()
       } catch (cause) {
@@ -374,8 +379,8 @@ export function createWallpaperPreview({
       sampleLayer.clearSample()
       compactRow.remove(colorValue)
       colorActions.set_end_widget(colorValue)
-      compact.remove(ratings)
-      accentSection.append(ratings)
+      compact.remove(numbers.widget)
+      controls.append(numbers.widget)
       if (!disposed) {
         strip.setEnabled(true)
         resizeControls()

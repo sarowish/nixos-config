@@ -11,6 +11,7 @@ import { createWallpaperImages, type WallpaperAnalysis } from "../services/wallp
 import { BlurBehind } from "../side-panel/BlurBehind"
 import PopupWindow from "../widgets/PopupWindow"
 import { belowButton, fromBottom, fromCenter } from "../widgets/popup-motion"
+import { createContrastNumbers, ratingClass } from "./ContrastNumbers"
 import { createWallpaperPreview } from "./WallpaperPreview"
 import {
   contrastLabel,
@@ -22,17 +23,15 @@ import {
   type WallpaperOutput,
 } from "../services/wallpaper-colors"
 
-const contrastColors = {
-  Good: "#a6e3a1",
-  Fair: "#fae3b0",
-  "Weak in places": "#f38ba8",
-  Unavailable: "#9399b2",
-}
-
 const previewLoading = "Loading fullscreen preview…"
-// The corner radii in style.scss.
-const cardRadius = 20
-const colorCardRadius = 14
+const messageMs = 4000
+// These have to match style.scss.
+const cardRadius = 24
+const colorCardRadius = 20
+const cardPadding = 20
+const scrollbarWidth = 17
+const thumbnailPadding = 6
+const thumbnailGap = 6
 
 function label(text = "", className = "") {
   return new Gtk.Label({ label: text, xalign: 0, css_classes: className ? [className] : [] })
@@ -44,14 +43,20 @@ function button(text: string, action: () => void, className = "") {
   return widget
 }
 
-function hideScreenPicker(widget: Gtk.Widget) {
-  // GTK's embedded editor has no option to hide its screen eyedropper.
+// GTK's embedded editor has no options for how it looks.
+function restyleColorEditor(widget: Gtk.Widget) {
+  // Its eyedropper picks from the whole screen. The preview has one for the wallpaper.
   if (widget instanceof Gtk.Button && widget.icon_name === "color-select-symbolic") {
     widget.visible = false
     return
   }
+  // The editor keeps wide empty margins inside itself. The card has its own padding.
+  if (widget instanceof Gtk.Grid && widget.get_parent() instanceof Gtk.Overlay)
+    widget.margin_start = widget.margin_end = 0
+  // Lets the style round the corners of the color plane.
+  if (widget.get_css_name() === "plane") widget.overflow = Gtk.Overflow.HIDDEN
   for (let child = widget.get_first_child(); child; child = child.get_next_sibling())
-    hideScreenPicker(child)
+    restyleColorEditor(child)
 }
 
 export function createWallpaperPicker(css: string, focusedOutput: () => string | undefined) {
@@ -63,6 +68,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   const saved = wallpapers.browsing
   let targetMonitor: Gdk.Monitor | undefined
   let cardSize = { width: 740, height: 400 }
+  let thumbnailHeight = 160
   let pendingRefresh: (() => void) | undefined
   let selected = saved.selected
   let accent = theme.colors().accent
@@ -92,36 +98,30 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
 
   const card = new Gtk.Box({
     orientation: Gtk.Orientation.VERTICAL,
-    spacing: 13,
+    spacing: 14,
     css_classes: ["wallpaper-card"],
     width_request: 740,
     halign: Gtk.Align.CENTER,
     valign: Gtk.Align.CENTER,
     vexpand: false,
   })
-  const heading = new Gtk.Box({ spacing: 8 })
-  heading.append(new Gtk.Image({ icon_name: "folder-pictures-symbolic", pixel_size: 16 }))
-  const folderLabel = label("Pictures / Wallpapers", "heading")
-  folderLabel.hexpand = true
-  folderLabel.tooltip_text = wallpapers.directory
-  heading.append(folderLabel)
-  const close = new Gtk.Button({ icon_name: "window-close-symbolic", tooltip_text: "Close" })
-  close.connect("clicked", () => hide())
-  heading.append(close)
-  card.append(heading)
   const search = new Gtk.SearchEntry({
-    placeholder_text: "Search filenames…",
-    tooltip_text: "Ctrl+F to search · Down returns to wallpapers",
+    placeholder_text: "Search wallpapers",
+    tooltip_text: "Ctrl+F searches. Down goes back to the wallpapers.",
     text: saved.search,
+    hexpand: true,
     css_classes: ["wallpaper-search"],
   })
-  card.append(search)
+  const matchCount = label("", "wallpaper-count")
+  const header = new Gtk.Box({ spacing: 12, css_classes: ["wallpaper-header"] })
+  header.append(search)
+  header.append(matchCount)
+  card.append(header)
 
   const selection = new Gtk.SingleSelection({ autoselect: false, can_unselect: true })
   const factory = new Gtk.SignalListItemFactory()
   type Cell = {
     picture: Gtk.Picture
-    name: Gtk.Label
     badge: Gtk.Label
     view: Gtk.Widget
     path: string
@@ -131,8 +131,9 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   const cells = new Map<Gtk.ListItem, Cell>()
   const factorySetup = factory.connect("setup", (_factory, item: Gtk.ListItem) => {
     const picture = new Gtk.Picture({
-      width_request: 204,
-      height_request: 115,
+      width_request: 120,
+      height_request: thumbnailHeight,
+      overflow: Gtk.Overflow.HIDDEN,
       content_fit: Gtk.ContentFit.COVER,
       can_shrink: true,
       css_classes: ["thumbnail"],
@@ -141,17 +142,10 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const badge = label("", "applied-badge")
     badge.halign = Gtk.Align.START
     badge.valign = Gtk.Align.END
-    badge.margin_start = badge.margin_bottom = 6
+    badge.margin_start = badge.margin_bottom = 8
     overlay.add_overlay(badge)
-    const name = label()
-    name.ellipsize = Pango.EllipsizeMode.END
-    name.max_width_chars = 24
-    name.add_css_class("thumbnail-name")
-    const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 7 })
-    box.append(overlay)
-    box.append(name)
-    item.set_child(box)
-    cells.set(item, { picture, name, badge, view: box, path: "", requested: "" })
+    item.set_child(overlay)
+    cells.set(item, { picture, badge, view: overlay, path: "", requested: "" })
   })
   function updateBadge(cell: Cell) {
     const names = Object.entries(wallpapers.current.peek())
@@ -167,9 +161,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     cell.path = path
     cell.requested = ""
     thumbnailRevision++
-    cell.name.label = GLib.path_get_basename(path)
     cell.picture.paintable = null
-    item.get_child()!.tooltip_text = path
+    item.get_child()!.tooltip_text = GLib.path_get_basename(path)
     updateBadge(cell)
   })
   const factoryUnbind = factory.connect("unbind", (_factory, item: Gtk.ListItem) => {
@@ -224,8 +217,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       const visible =
         valid &&
         bounds.get_height() > 0 &&
-        bounds.get_y() < height + 160 &&
-        bounds.get_y() + bounds.get_height() > -160
+        bounds.get_y() < height + bounds.get_height() &&
+        bounds.get_y() + 2 * bounds.get_height() > 0
       if (!visible) {
         cell.cancel?.cancel()
         cell.requested = ""
@@ -260,58 +253,50 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     }
   })
 
-  const details = new Gtk.Box({ spacing: 12, css_classes: ["selection-details"] })
-  const fileDetails = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 3 })
-  const filename = label()
-  filename.ellipsize = Pango.EllipsizeMode.MIDDLE
-  filename.max_width_chars = 55
-  const dimensions = label("", "muted")
-  fileDetails.append(filename)
-  fileDetails.append(dimensions)
-  details.append(fileDetails)
-  const previewButton = button("Preview", () => void startPreview(), "preview-button")
-  previewButton.tooltip_text =
-    "Space or double-click previews a wallpaper. Ctrl+Down opens wallpapers in preview."
-  details.append(previewButton)
-  card.append(details)
-
-  const accentSection = new Gtk.Box({
-    orientation: Gtk.Orientation.VERTICAL,
-    spacing: 10,
-    css_classes: ["accent-section"],
-  })
-  const accentHeading = new Gtk.Box({ spacing: 12 })
-  const accentTitle = label("Accent suggestions")
-  accentTitle.hexpand = true
-  accentHeading.append(accentTitle)
-  const priority = label("Main monitor first", "muted")
-  priority.tooltip_text =
-    "DP-1 has 90% of the weight; other monitors share 10%. Scores assume this wallpaper on each monitor."
-  accentHeading.append(priority)
-  accentSection.append(accentHeading)
-  const paletteRow = new Gtk.Box({ spacing: 12 })
-  const palette = new Gtk.FlowBox({
-    css_classes: ["accent-palette"],
-    column_spacing: 9,
-    row_spacing: 9,
-    min_children_per_line: 1,
-    max_children_per_line: 9,
-    selection_mode: Gtk.SelectionMode.NONE,
+  const colorRow = new Gtk.Box({ spacing: 10 })
+  const suggested = new Gtk.Box({ spacing: 9 })
+  const shortlist = new Gtk.Box({ spacing: 9 })
+  shortlist.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }))
+  shortlist.append(
+    new Gtk.Image({
+      icon_name: "user-bookmarks-symbolic",
+      pixel_size: 16,
+      tooltip_text: "Colors that you saved for this wallpaper",
+    }),
+  )
+  const palette = new Gtk.Box({ spacing: 14, css_classes: ["accent-palette"] })
+  palette.append(suggested)
+  palette.append(shortlist)
+  const paletteScroller = new Gtk.ScrolledWindow({
+    child: palette,
+    hscrollbar_policy: Gtk.PolicyType.EXTERNAL,
+    vscrollbar_policy: Gtk.PolicyType.NEVER,
+    propagate_natural_width: true,
+    min_content_width: 60,
     hexpand: true,
-    halign: Gtk.Align.START,
-    valign: Gtk.Align.CENTER,
+    css_classes: ["accent-scroller"],
   })
-  paletteRow.append(palette)
+  const paletteWheel = new Gtk.EventControllerScroll({
+    flags: Gtk.EventControllerScrollFlags.VERTICAL,
+    propagation_phase: Gtk.PropagationPhase.CAPTURE,
+  })
+  paletteWheel.connect("scroll", (_controller, _dx: number, dy: number) => {
+    paletteScroller.hadjustment.value += dy * 78
+    return true
+  })
+  paletteScroller.add_controller(paletteWheel)
+  colorRow.append(paletteScroller)
   // GTK's replacement dialog only returns a committed color; this editor supports live preview.
   const colorEditor = new Gtk.ColorChooserWidget({ show_editor: true, use_alpha: false })
-  hideScreenPicker(colorEditor)
+  restyleColorEditor(colorEditor)
   // GTK only rebuilds the color plane's gradient while it is mapped.
   colorEditor.connect("map", syncColorEditor)
   const [colorOpen, setColorOpen] = createState(false)
   const custom = new Gtk.ToggleButton({
     sensitive: false,
+    valign: Gtk.Align.CENTER,
     css_classes: ["custom-accent"],
-    tooltip_text: "Choose an accent color",
+    tooltip_text: "Choose any color as the accent",
   })
   const customLabel = new Gtk.Box({ spacing: 6 })
   customLabel.append(label("Custom"))
@@ -324,7 +309,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   createEffect(() => {
     custom.active = colorOpen()
   })
-  paletteRow.append(custom)
+  colorRow.append(custom)
   const colorCard = new Gtk.Box({ css_classes: ["color-picker-card"] })
   colorCard.append(colorEditor)
   const blurredColorCard = new BlurBehind()
@@ -384,7 +369,6 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   const hex = label()
   hex.selectable = true
   hex.visible = false
-  hex.add_css_class("hex")
   hex.add_css_class("accent-hex")
   const colorStyle = new Gtk.CssProvider()
   let paletteCss = ""
@@ -400,22 +384,23 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     css_classes: ["accent-value"],
   })
   colorValue.append(hex)
-  paletteRow.append(colorValue)
+  colorRow.append(colorValue)
   const copy = button("Copy", () => {
     copyTimer?.cancel()
     try {
       Gdk.Display.get_default()!.get_clipboard().set(accent)
       copy.label = "Copied"
-      setStatus(`${accent} copied. Set it in colors.nix to keep it.`)
+      showMessage(`${accent} copied. Set it in colors.nix to keep it.`)
     } catch {
       copy.label = "Failed"
-      setStatus("Could not copy. Select the hex value to copy it manually.")
+      showMessage("Could not copy. Select the hex value to copy it manually.")
     }
     copyTimer = timeout(1500, () => {
       copyTimer = undefined
       copy.label = "Copy"
     })
   })
+  copy.tooltip_text = "Copy the color. Set it in colors.nix to keep it as your accent."
   const copyLabel = copy.get_child()
   if (copyLabel instanceof Gtk.Label) copyLabel.width_chars = 6
   colorValue.append(copy)
@@ -430,36 +415,30 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     else wallpapers.addColor(selected, color)
   })
   colorValue.append(bookmark)
-  accentSection.append(paletteRow)
-  const shortlistRow = new Gtk.Box({ spacing: 9, css_classes: ["accent-shortlist"] })
-  shortlistRow.append(label("Saved colors", "muted"))
-  const shortlist = new Gtk.Box({ spacing: 9 })
-  shortlistRow.append(
-    new Gtk.ScrolledWindow({
-      child: shortlist,
-      hscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
-      vscrollbar_policy: Gtk.PolicyType.NEVER,
-      min_content_height: 43,
-      hexpand: true,
-    }),
-  )
-  accentSection.append(shortlistRow)
-  const savedColorsHint = label("Bookmark this wallpaper's accent candidates for later.", "muted")
-  savedColorsHint.wrap = true
-  accentSection.append(savedColorsHint)
-  const ratings = label("Select a wallpaper to check bar contrast.", "muted")
-  ratings.wrap = true
-  const ratingsParentChanged = ratings.connect("notify::parent", showRatings)
-  accentSection.append(ratings)
-  card.append(accentSection)
+  card.append(colorRow)
 
-  const bottom = new Gtk.Box({ spacing: 9 })
-  const hint = label(
-    "Arrows browse · Type to search · Space previews · Enter applies to all",
-    "muted",
-  )
-  hint.hexpand = true
-  bottom.append(hint)
+  const bottom = new Gtk.Box({ spacing: 10 })
+  const details = new Gtk.Box({
+    orientation: Gtk.Orientation.VERTICAL,
+    spacing: 2,
+    hexpand: true,
+    valign: Gtk.Align.CENTER,
+  })
+  const filename = label("", "wallpaper-name")
+  filename.ellipsize = Pango.EllipsizeMode.MIDDLE
+  // Shows the size of the wallpaper, or a message for a while.
+  const about = label("", "muted")
+  about.ellipsize = Pango.EllipsizeMode.END
+  const numbers = createContrastNumbers()
+  const facts = new Gtk.Box({ spacing: 14 })
+  facts.append(about)
+  facts.append(numbers.widget)
+  details.append(filename)
+  details.append(facts)
+  bottom.append(details)
+  const previewButton = button("Preview", () => void startPreview())
+  previewButton.tooltip_text = "Space or double-click previews a wallpaper."
+  bottom.append(previewButton)
   const split = new Gtk.Box({ css_classes: ["monitor-apply"] })
   const applyOne = button("Apply to DP-1", () => void apply(target))
   split.append(applyOne)
@@ -472,9 +451,9 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   const monitorActions = new Gio.SimpleActionGroup()
   monitorActions.add_action(monitorAction)
   const monitorMenu = new Gtk.PopoverMenu({
+    css_classes: ["SoftMenu"],
     menu_model: monitorChoices,
     has_arrow: false,
-    position: Gtk.PositionType.TOP,
   })
   monitorAction.connect("activate", (_action, value) => {
     if (!value) return
@@ -486,18 +465,29 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   split.append(
     new Gtk.MenuButton({
       icon_name: "pan-down-symbolic",
+      direction: Gtk.ArrowType.UP,
       popover: monitorMenu,
       tooltip_text: "Choose a monitor",
     }),
   )
   bottom.append(split)
   const applyAll = button("Apply to all", () => void apply(), "apply-all")
+  applyAll.tooltip_text = "Enter applies the selected wallpaper to all monitors."
   bottom.append(applyAll)
   card.append(bottom)
-  const status = label("", "status")
-  const [statusMessage, setStatus] = createState("")
-  status.wrap = true
-  card.append(status)
+  const [description, setDescription] = createState("")
+  const [message, setMessage] = createState("")
+  let messageTimer: Timer | undefined
+  function showMessage(text: string, lasting = false) {
+    messageTimer?.cancel()
+    messageTimer = undefined
+    setMessage(text)
+    if (!text || lasting) return
+    messageTimer = timeout(messageMs, () => {
+      messageTimer = undefined
+      setMessage("")
+    })
+  }
 
   const blurredCard = new BlurBehind()
   blurredCard.setup(card, cardRadius)
@@ -567,6 +557,12 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       Boolean(image?.path === selected) && !openingPreview && !preview?.loading && !analyzing
     copy.sensitive = Boolean(configured)
     custom.sensitive = Boolean(configured) && !analyzing
+    // These still describe the previous wallpaper until the next one is ready.
+    const outdated = analyzing || Boolean(preview?.loading)
+    for (const widget of [about, numbers.widget]) {
+      if (outdated) widget.add_css_class("outdated")
+      else widget.remove_css_class("outdated")
+    }
     updateBookmark()
     preview?.update()
   }
@@ -587,27 +583,22 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     copyTimer = undefined
     copy.label = "Copy"
   }
-  function showRatings() {
+  function showNumbers() {
     const color = hoveredColor ?? focusedColor ?? selectedColor
     if (!color) return
-    const name = primary()
-    const entries = Object.entries(color.outputs).sort(
-      ([first], [second]) => Number(second === name) - Number(first === name),
+    const main = primary()
+    const samples = Object.entries(color.outputs).sort(
+      ([first], [second]) => Number(second === main) - Number(first === main),
     )
-    ratings.set_markup(
-      entries
-        .map(([output, sample]) => {
-          const rating = contrastLabel(sample)
-          return `${GLib.markup_escape_text(output, -1)}: <span foreground="${contrastColors[rating]}">${rating} · ${sample.weak.toFixed(2)}:1 · ${Math.round(sample.coverage * 100)}% at 4.5:1</span>`
-        })
-        .join(ratings.get_parent() === accentSection ? " · " : "\n"),
-    )
-    ratings.tooltip_text = entries
-      .map(
+    numbers.show(samples)
+    numbers.widget.tooltip_text = [
+      ...samples.map(
         ([output, sample]) =>
-          `${output}: low-end sampled contrast ${sample.weak.toFixed(2)}:1; ${Math.round(sample.coverage * 100)}% of sampled pixels reach 4.5:1.`,
-      )
-      .join("\n")
+          `${output}: ${contrastLabel(sample)}. The lowest contrast behind the bar is ${sample.weak.toFixed(2)}:1, and ${Math.round(sample.coverage * 100)}% reaches 4.5:1.`,
+      ),
+      "The numbers assume this wallpaper on every monitor.",
+      ...(samples.length > 1 ? [`Suggestions are chosen for ${main} first.`] : []),
+    ].join("\n")
   }
   function syncColorEditor() {
     syncingColor = true
@@ -635,6 +626,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   }
   function showAccent(color: AccentSuggestion, updateEditor = true) {
     if (accent !== color.hex) resetCopyFeedback()
+    // The numbers follow the latest change, even while another swatch has the focus.
+    hoveredColor = focusedColor = undefined
     accent = color.hex
     hex.label = accent
     updateColorStyle()
@@ -649,7 +642,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       else swatch.widget.remove_css_class("chosen")
     }
     selectedColor = color
-    showRatings()
+    showNumbers()
     updateBookmark()
     preview?.updateAccent()
   }
@@ -659,29 +652,32 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const motion = new Gtk.EventControllerMotion()
     motion.connect("enter", () => {
       hoveredColor = color
-      showRatings()
+      showNumbers()
     })
     motion.connect("leave", () => {
       hoveredColor = undefined
-      showRatings()
+      showNumbers()
     })
     swatch.add_controller(motion)
     const focus = new Gtk.EventControllerFocus()
     focus.connect("enter", () => {
       focusedColor = color
-      showRatings()
+      showNumbers()
     })
     focus.connect("leave", () => {
       focusedColor = undefined
-      showRatings()
+      showNumbers()
     })
     swatch.add_controller(focus)
     const colorClass = `wallpaper-color-${color.hex.slice(1)}`
     swatch.add_css_class(colorClass)
-    const underline = new Gtk.Box({ css_classes: ["contrast-underline", colorClass] })
+    const underline = new Gtk.Box({
+      halign: Gtk.Align.CENTER,
+      css_classes: ["contrast-underline", ratingClass(color.outputs[primary()])],
+    })
     const option = new Gtk.Box({
       orientation: Gtk.Orientation.VERTICAL,
-      spacing: 8,
+      spacing: 7,
       css_classes: ["swatch-option"],
     })
     option.append(swatch)
@@ -691,11 +687,12 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   }
   function renderPalette() {
     hoveredColor = focusedColor = undefined
-    while (palette.get_first_child()) palette.remove(palette.get_first_child()!)
-    while (shortlist.get_first_child()) shortlist.remove(shortlist.get_first_child()!)
+    while (suggested.get_first_child()) suggested.remove(suggested.get_first_child()!)
+    // The separator and the bookmark in front of the saved colors stay.
+    const bookmarkIcon = shortlist.get_first_child()!.get_next_sibling()!
+    while (bookmarkIcon.get_next_sibling()) shortlist.remove(bookmarkIcon.get_next_sibling()!)
     const colors = savedColors()
-    shortlistRow.visible = colors.length > 0
-    savedColorsHint.visible = colors.length === 0
+    shortlist.visible = colors.length > 0
     swatches.length = 0
     for (const [index, color] of [configured, ...suggestions].entries()) {
       if (!color) continue
@@ -708,8 +705,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
         : "Configured accent"
       const option = colorOption(color, description)
       if (index === 0) option.add_css_class("configured")
-      palette.append(option)
-      option.get_parent()!.focusable = false
+      suggested.append(option)
     }
     const wallpaper = selected
     for (const value of colors) {
@@ -736,17 +732,11 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       option.add_controller(keys)
       shortlist.append(option)
     }
-    const main = primary()
     paletteCss = swatches
-      .map(({ color }) => {
-        const colorClass = `wallpaper-color-${color.hex.slice(1)}`
-        return `
-            button.${colorClass} { background-color: ${color.hex}; }
-            box.contrast-underline.${colorClass} {
-              background-color: ${contrastColors[contrastLabel(color.outputs[main])]};
-            }
-          `
-      })
+      .map(
+        ({ color }) =>
+          `button.wallpaper-color-${color.hex.slice(1)} { background-color: ${color.hex}; }`,
+      )
       .join("\n")
     updateColorStyle()
     const chosen = [configured, ...suggestions].find((color) => color?.hex === accent)
@@ -754,6 +744,10 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     else if (configured && image?.path === selected)
       showAccent(scoreAccent(accent, image.histograms, primary()))
     updateBookmark()
+  }
+  function showFacts(text: string, rated = false) {
+    setDescription(text)
+    if (!rated) numbers.show([])
   }
   async function analyze() {
     resetCopyFeedback()
@@ -768,24 +762,18 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     selectedColor = undefined
     hex.label = ""
     hex.visible = false
-    copy.sensitive = false
-    custom.sensitive = false
-    ratings.tooltip_text = null
     renderPalette()
-    ratings.label = path
-      ? "Checking contrast behind the bar…"
-      : wallpapers.error.peek() ||
-        (search.text.trim()
-          ? `No matches for "${search.text.trim()}".`
-          : `No wallpapers in ${wallpapers.directory}.`)
     filename.label = path ? GLib.path_get_basename(path) : "No wallpaper selected"
     filename.tooltip_text = path
-    dimensions.label = ""
-    previewButton.sensitive = false
+    updateButtons()
     if (!path) {
       analyzing = false
+      updateButtons()
+      const query = search.text.trim()
+      showFacts(query ? `No matches for "${query}".` : `No wallpapers in ${wallpapers.directory}.`)
       return
     }
+    if (!description.peek()) setDescription("Checking contrast behind the bar…")
     try {
       const colors = theme.colors()
       const result = await images.analyze(path, outputs(), primary(), colors, cancel)
@@ -794,20 +782,13 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       suggestions = result.suggestions
       configured = result.configured
       accent = previousAccent ?? suggestions[0]?.hex ?? colors.accent
-      dimensions.label = `${result.width} × ${result.height}`
       renderPalette()
-      const main = primary()
-      setStatus(
-        suggestions.every((color) => (color.outputs[main]?.weak ?? 0) < 3)
-          ? "Contrast varies across this bar strip. Preview an accent to check the weaker areas."
-          : "Suggestions prioritize the main bar. Preview an accent; copy its hex value to keep it.",
-      )
+      showFacts(`${result.width} × ${result.height}`, true)
       updateButtons()
     } catch (cause) {
       if (!cancel.is_cancelled()) {
         console.error("Wallpaper analysis:", cause)
-        ratings.label = "Could not analyze this image."
-        setStatus("Try another wallpaper.")
+        showFacts("Could not analyze this image. Try another one.")
       }
     } finally {
       if (analysis === cancel) {
@@ -830,6 +811,8 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const paths = wallpapers.files
       .peek()
       .filter((path) => GLib.path_get_basename(path).toLowerCase().includes(query))
+    matchCount.label = String(paths.length)
+    matchCount.visible = query !== ""
     const preferred = selected || wallpapers.current.peek()[primary()]
     const path = paths.includes(preferred) ? preferred : (paths[0] ?? "")
     changingSelection = true
@@ -869,12 +852,12 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
 
   async function apply(output?: string) {
     if (await wallpapers.apply(selected, output))
-      setStatus(
+      showMessage(
         `Wallpaper applied to ${output ?? "all monitors"}. Your configured accent is unchanged.`,
       )
   }
   function endPreview(showPicker = true) {
-    if (statusMessage.peek() === previewLoading) setStatus("")
+    if (message.peek() === previewLoading) showMessage("")
     setColorOpen(false)
     openingPreview?.cancel()
     openingPreview = undefined
@@ -893,12 +876,12 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const monitor = monitors().find((candidate) => candidate.connector === target) ?? monitors()[0]
     const bar = app.get_window(`bar-${monitor?.connector}`) as Astal.Window | null
     if (!monitor || !bar?.get_child()) {
-      setStatus("The bar is unavailable for preview.")
+      showMessage("The bar is unavailable for preview.")
       return
     }
     const cancel = (openingPreview = new Gio.Cancellable())
     updateButtons()
-    setStatus(previewLoading)
+    showMessage(previewLoading, true)
     try {
       const geometry = monitor.get_geometry()
       const texture = await images.preview(
@@ -915,10 +898,10 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
         paths: renderedPaths,
         images,
         colors: {
-          section: accentSection,
+          palette: paletteScroller,
           custom,
           value: colorValue,
-          ratings,
+          numbers,
           current: () => accent,
           select: (hex, updateEditor) => {
             if (image?.path === selected)
@@ -947,13 +930,13 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     } catch (cause) {
       if (!cancel.is_cancelled()) {
         console.error("Wallpaper preview:", cause)
-        setStatus("Could not open the fullscreen preview.")
+        showMessage("Could not open the fullscreen preview.")
       }
       if (openingPreview === cancel) endPreview(false)
     } finally {
       if (openingPreview === cancel) {
         openingPreview = undefined
-        if (statusMessage.peek() === previewLoading) setStatus("")
+        if (message.peek() === previewLoading) showMessage("")
       }
       updateButtons()
     }
@@ -1054,8 +1037,9 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     updateButtons()
   })
   createEffect(() => {
-    status.label =
-      wallpapers.error() || (wallpapers.busy() ? "Applying wallpaper…" : statusMessage())
+    about.label =
+      wallpapers.error() || (wallpapers.busy() ? "Applying wallpaper…" : message() || description())
+    about.tooltip_text = about.label
   })
 
   function show(requestedMonitor?: Gdk.Monitor) {
@@ -1068,9 +1052,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     if (!monitor) return
     targetMonitor = monitor
     target = monitor.connector ?? target
-    priority.tooltip_text = `${primary()} has 90% of the weight; other monitors share 10%. Scores assume this wallpaper on each monitor.`
     const geometry = monitor.get_geometry()
-    // Fit roughly five columns and four rows at the current thumbnail size.
     const desiredWidth = Math.min(1280, geometry.width - 80)
     const desiredHeight = Math.min(1144, geometry.height - 80)
     card.width_request = desiredWidth
@@ -1080,7 +1062,14 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     const [minHeight] = card.measure(Gtk.Orientation.VERTICAL, width)
     const height = Math.max(desiredHeight, minHeight)
     cardSize = { width, height }
-    grid.max_columns = Math.max(1, Math.floor((width - 42) / 220))
+    const gridWidth = width - 2 * cardPadding - scrollbarWidth
+    const columns = Math.max(1, Math.floor(gridWidth / 290))
+    grid.min_columns = 1
+    grid.max_columns = columns
+    grid.min_columns = columns
+    const columnWidth = (gridWidth - thumbnailGap * (columns - 1)) / columns
+    thumbnailHeight = Math.round(((columnWidth - 2 * thumbnailPadding) * 9) / 16)
+    for (const cell of cells.values()) cell.picture.height_request = thumbnailHeight
     monitorChoices.remove_all()
     monitorAction.set_state(new GLib.Variant("s", target))
     for (const output of outputs()) {
@@ -1135,7 +1124,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
   }
   onCleanup(() => {
     colorEditor.disconnect(colorChanged)
-    ratings.disconnect(ratingsParentChanged)
+    messageTimer?.cancel()
     hide(true)
     for (const signal of [factorySetup, factoryBind, factoryUnbind, factoryTeardown])
       factory.disconnect(signal)

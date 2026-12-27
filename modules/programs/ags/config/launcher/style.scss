@@ -9,15 +9,7 @@ window.Launcher {
   $gutter: 12px;
 
   .launcher-card {
-    @include soft.shades(
-      $base: "color-mix(in srgb, @background, #ffffff 3%)",
-      $tint: 8.5%,
-      $text: #f4f6fb 95%,
-      // Not transparent, because matched letters would take that over from the text around them.
-      $muted: "color-mix(in srgb, color-mix(in srgb, @foreground, @accent 10%) 66%, var(--surface))"
-    );
-    @include soft.surface($opacity: 94%);
-    font-family: "Fira Sans";
+    @include soft.large-card;
   }
 
   .launcher-header {
