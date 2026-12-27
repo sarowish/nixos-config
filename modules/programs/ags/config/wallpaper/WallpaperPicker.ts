@@ -338,8 +338,10 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
         parent.anchor & Astal.WindowAnchor.TOP
           ? parent.margin_top
           : (geometry.height - parent.get_height()) / 2
-      const buttonY = parentY + bounds.get_y()
-      const below = buttonY + bounds.get_height() + 8
+      // The preview's bar is hardly taller than the button. The popup has to clear all of it.
+      const inPreview = parent !== popup.window
+      const top = inPreview ? parentY : parentY + bounds.get_y()
+      const below = top + (inPreview ? parent.get_height() : bounds.get_height()) + 8
       colorBelow = below + height <= geometry.height - 8
       return {
         monitor,
@@ -350,7 +352,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
             geometry.width - width - 8,
           ),
         ),
-        y: Math.max(8, colorBelow ? below : buttonY - height - 8),
+        y: Math.max(8, colorBelow ? below : top - height - 8),
       }
     },
   })
@@ -789,6 +791,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       if (!cancel.is_cancelled()) {
         console.error("Wallpaper analysis:", cause)
         showFacts("Could not analyze this image. Try another one.")
+        preview?.showProblem("Could not analyze this image. Try another one.")
       }
     } finally {
       if (analysis === cancel) {

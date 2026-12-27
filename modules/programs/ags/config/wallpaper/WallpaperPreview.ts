@@ -17,6 +17,9 @@ const allEdges =
   Astal.WindowAnchor.RIGHT
 const controlsGap = 6
 const controlsTop = previewHandleHeight + controlsGap
+// The suggestions and about three saved colors. More than that scrolls.
+const paletteWidth = 560
+const problemMs = 5000
 
 function label(text = "", className = "") {
   return new Gtk.Label({ label: text, xalign: 0, css_classes: className ? [className] : [] })
@@ -26,10 +29,12 @@ function button(text: string, action: () => void, className = "") {
   widget.connect("clicked", action)
   return widget
 }
+function divider() {
+  return new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL })
+}
 function detach(widget: Gtk.Widget) {
   const parent = widget.get_parent()
-  if (parent instanceof Gtk.CenterBox) parent.set_end_widget(null)
-  else if (parent instanceof Gtk.Box) parent.remove(widget)
+  if (parent instanceof Gtk.Box) parent.remove(widget)
 }
 
 export function createWallpaperPreview({
@@ -52,7 +57,7 @@ export function createWallpaperPreview({
   paths: string[]
   images: ReturnType<typeof createWallpaperImages>
   colors: {
-    palette: Gtk.Widget
+    palette: Gtk.ScrolledWindow
     custom: Gtk.ToggleButton
     value: Gtk.Box
     numbers: ReturnType<typeof createContrastNumbers>
@@ -91,6 +96,7 @@ export function createWallpaperPreview({
   let selected = path
   let imageRequest: Gio.Cancellable | undefined
   let accentTimer: Timer | undefined
+  let problemTimer: Timer | undefined
   let stopActiveSampling: ((keep: boolean) => void) | undefined
   function updateAccent() {
     if (disposed || accentTimer) return
@@ -107,6 +113,7 @@ export function createWallpaperPreview({
     stopActiveSampling?.(false)
     accentTimer?.cancel()
     accentTimer = undefined
+    problemTimer?.cancel()
     setTheme(null)
     content!.hexpand = expanded
     if (bar.get_child() !== content) {
@@ -119,6 +126,7 @@ export function createWallpaperPreview({
       parent.insert_child_after(widget, after)
     }
     numbers.stack(false)
+    palette.max_content_width = -1
     for (const dispose of disposers.reverse()) dispose()
   }
   try {
@@ -202,50 +210,53 @@ export function createWallpaperPreview({
     })
     sampleLayer.set_cursor_from_name("none")
     overlay.add_overlay(sampleLayer)
+    const back = new Gtk.Button({
+      icon_name: "go-previous-symbolic",
+      tooltip_text: "Back to the picker (Esc)",
+      valign: Gtk.Align.CENTER,
+      css_classes: ["icon-button"],
+    })
+    back.connect("clicked", onClose)
+    const sampleButton = new Gtk.Button({
+      icon_name: "color-select-symbolic",
+      tooltip_text: "Pick a color from the wallpaper",
+      valign: Gtk.Align.CENTER,
+      css_classes: ["icon-button"],
+    })
+    sampleButton.connect("clicked", startSampling)
+    palette.max_content_width = paletteWidth
+    numbers.stack(true)
+    const row = new Gtk.Box({ spacing: 12 })
+    for (const widget of [palette, custom, colorValue, numbers.widget]) detach(widget)
+    for (const widget of [
+      dragHandle(),
+      back,
+      divider(),
+      palette,
+      divider(),
+      custom,
+      sampleButton,
+      colorValue,
+      numbers.widget,
+    ])
+      row.append(widget)
+    const problem = label("", "preview-problem")
+    problem.visible = false
+    problem.ellipsize = Pango.EllipsizeMode.END
     const controls = new Gtk.Box({
       orientation: Gtk.Orientation.VERTICAL,
-      spacing: 12,
       css_classes: ["preview-controls"],
-      width_request: 500,
     })
-    const header = new Gtk.Box({ spacing: 16, css_classes: ["preview-header"] })
-    header.append(dragHandle())
-    const back = button("Back to picker", onClose)
-    back.tooltip_text = "Esc returns to picker. Ctrl+Down opens wallpapers."
-    header.append(back)
-    const description = label(`${GLib.path_get_basename(selected)} · ${monitor.connector}`, "muted")
-    description.ellipsize = Pango.EllipsizeMode.MIDDLE
-    description.max_width_chars = 40
-    description.hexpand = true
-    description.xalign = 1
-    header.append(description)
-    controls.append(header)
-    detach(palette)
-    controls.append(palette)
-    const colorTools = new Gtk.Box({ spacing: 8, css_classes: ["preview-color-tools"] })
-    detach(custom)
-    colorTools.append(custom)
-    const sampleButton = button("Pick from wallpaper", startSampling, "preview-eyedropper")
-    colorTools.append(sampleButton)
-    detach(colorValue)
-    const colorActions = new Gtk.CenterBox({ css_classes: ["preview-color-actions"] })
-    colorActions.set_start_widget(colorTools)
-    colorActions.set_end_widget(colorValue)
-    controls.append(colorActions)
-    detach(numbers.widget)
-    controls.append(numbers.widget)
-    numbers.stack(true)
-    const compact = new Gtk.Box({
-      orientation: Gtk.Orientation.VERTICAL,
-      spacing: 8,
-      css_classes: ["preview-controls", "sampling-controls"],
-    })
-    const compactRow = new Gtk.Box({ spacing: 8 })
-    const grip = dragHandle()
-    compactRow.append(grip)
-    compactRow.append(button("Cancel", () => stopSampling(false)))
-    compact.append(compactRow)
-    compact.append(label("Click or Enter to keep · Esc cancels", "muted"))
+    controls.append(row)
+    controls.append(problem)
+    // The controls while a color is picked from the wallpaper.
+    const compact = new Gtk.Box({ spacing: 12, css_classes: ["preview-controls"] })
+    const compactGrip = dragHandle()
+    const cancelSampling = button("Cancel", () => stopSampling(false))
+    cancelSampling.tooltip_text = "Click or Enter keeps the color. Esc cancels."
+    cancelSampling.valign = Gtk.Align.CENTER
+    compact.append(compactGrip)
+    compact.append(cancelSampling)
     const panels = new Gtk.Stack({ hhomogeneous: false, vhomogeneous: false })
     panels.add_named(controls, "controls")
     panels.add_named(compact, "sampling")
@@ -291,7 +302,8 @@ export function createWallpaperPreview({
     function resizeControls() {
       const panel = sampling ? compact : controls
       panels.visible_child = panel
-      const [width] = panel.measure(Gtk.Orientation.HORIZONTAL, -1)
+      const [, natural] = panel.measure(Gtk.Orientation.HORIZONTAL, -1)
+      const width = Math.min(natural, geometry.width - 16)
       const [height] = panel.measure(Gtk.Orientation.VERTICAL, width)
       controlsWindow.set_size_request(width, height)
       controlsWindow.set_default_size(width, height)
@@ -302,19 +314,30 @@ export function createWallpaperPreview({
         height,
       )
     }
+    function showProblem(text: string) {
+      problemTimer?.cancel()
+      problemTimer = undefined
+      problem.label = problem.tooltip_text = text
+      problem.visible = text !== ""
+      if (!sampling) resizeControls()
+      if (!text) return
+      problemTimer = timeout(problemMs, () => {
+        problemTimer = undefined
+        showProblem("")
+      })
+    }
     async function switchWallpaper(path: string) {
       imageRequest?.cancel()
       imageRequest = undefined
       if (path === selected) {
         strip.select(path)
-        description.label = `${GLib.path_get_basename(path)} · ${monitor.connector}`
         notifyLoading()
         return
       }
       closeEditor()
       stopSampling(true)
       const request = (imageRequest = new Gio.Cancellable())
-      description.label = `Loading ${GLib.path_get_basename(path)}…`
+      showProblem("")
       notifyLoading()
       try {
         const next = await images.preview(
@@ -328,12 +351,11 @@ export function createWallpaperPreview({
         pixels = undefined
         selected = path
         strip.select(path)
-        description.label = `${GLib.path_get_basename(path)} · ${monitor.connector}`
         onSelect(path)
       } catch (cause) {
         if (!request.is_cancelled()) {
           console.error("Previewing wallpaper:", cause)
-          description.label = "Could not load this wallpaper."
+          showProblem(`Could not load ${GLib.path_get_basename(path)}.`)
         }
       } finally {
         if (imageRequest === request) imageRequest = undefined
@@ -361,15 +383,15 @@ export function createWallpaperPreview({
         previousColor = getAccent()
         sampling = true
         strip.setEnabled(false)
-        colorActions.set_end_widget(null)
-        compactRow.insert_child_after(colorValue, grip)
-        controls.remove(numbers.widget)
-        compact.insert_child_after(numbers.widget, compactRow)
+        for (const widget of [numbers.widget, colorValue]) {
+          row.remove(widget)
+          compact.insert_child_after(widget, compactGrip)
+        }
         sampleLayer.visible = true
         resizeControls()
       } catch (cause) {
         console.error("Wallpaper color picker:", cause)
-        description.label = "Could not read wallpaper colors. Try Custom instead."
+        showProblem("Could not read the colors of this wallpaper. Try Custom instead.")
       }
     }
     function stopSampling(keep: boolean) {
@@ -377,10 +399,10 @@ export function createWallpaperPreview({
       sampling = false
       sampleLayer.visible = false
       sampleLayer.clearSample()
-      compactRow.remove(colorValue)
-      colorActions.set_end_widget(colorValue)
-      compact.remove(numbers.widget)
-      controls.append(numbers.widget)
+      for (const widget of [colorValue, numbers.widget]) {
+        compact.remove(widget)
+        row.append(widget)
+      }
       if (!disposed) {
         strip.setEnabled(true)
         resizeControls()
@@ -445,7 +467,10 @@ export function createWallpaperPreview({
 
     stopActiveSampling = stopSampling
     function update() {
-      if (!disposed) sampleButton.sensitive = canSample() && !imageRequest
+      if (disposed) return
+      sampleButton.sensitive = canSample() && !imageRequest
+      // The controls keep their size while the next suggestions are on their way.
+      if (sampleButton.sensitive && !sampling) resizeControls()
     }
     function notifyLoading() {
       if (disposed) return
@@ -463,10 +488,12 @@ export function createWallpaperPreview({
         update()
         fullscreen.present()
         controlsWindow.present()
+        back.grab_focus()
         strip.present()
       },
       update,
       updateAccent,
+      showProblem,
       stopSampling,
       dispose,
     }
