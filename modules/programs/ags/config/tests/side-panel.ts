@@ -310,6 +310,21 @@ app.start({
         window.remove_tick_callback(tick)
         return [...heights]
       }
+      // The heights of the controls themselves while something in them changes. Rows above the
+      // change jump when these skip from the old height to the new one, even if the panel follows
+      // slowly.
+      async function heightsDuring(change: () => void) {
+        const page = widgets(window).find((widget) => widget.has_css_class("control-page"))!
+        const heights = new Set<number>()
+        const tick = window.add_tick_callback(() => {
+          heights.add(page.get_height())
+          return true
+        })
+        change()
+        await wait(300)
+        window.remove_tick_callback(tick)
+        return [...heights]
+      }
       // PipeWire lists its outputs shortly after the start, which changes the height of the controls.
       for (let tries = 0; tries < 20 && !Wp.get_default()!.audio.speakers?.length; tries++)
         await wait(50)
@@ -1069,7 +1084,11 @@ app.start({
         await wait(300)
       }
 
-      await openEditor()
+      const editorHeights = await heightsDuring(() => timerTile.emit("clicked"))
+      check(
+        editorHeights.length > 4,
+        `Opening the shutdown editor must move the rows above it smoothly: ${editorHeights}`,
+      )
       check(
         editor.get_mapped() && window.get_height() <= screen.height - gap * 2,
         "The shutdown editor overflowed the monitor",

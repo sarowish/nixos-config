@@ -1,4 +1,4 @@
-import { createComputed, createEffect, createState, type Accessor } from "ags"
+import { createComputed, createEffect, createState, onCleanup, type Accessor } from "ags"
 import { Gtk } from "ags/gtk4"
 import bell from "inline:./icons/panel-bell-symbolic.svg"
 import bellDisabled from "inline:./icons/panel-bell-disabled-symbolic.svg"
@@ -6,6 +6,7 @@ import type { Notifications } from "../services/notifications"
 import type { createPower } from "../services/power"
 import { formatDuration, isRestart, localDate, minutesUntil } from "../services/power-state"
 import { bundledIcons } from "./bundled-icons"
+import { GlidingSwap } from "./GlidingSwap"
 import { createPowerBar } from "./PowerBar"
 import { clockTime, createShutdownEditor } from "./ShutdownEditor"
 
@@ -146,18 +147,13 @@ export function createQuickActions({
     </box>
   ) as Gtk.Box
   const editor = createShutdownEditor({ power, open: editing, onClose: () => void closeEditor() })
-  const views = new Gtk.Stack({
-    vhomogeneous: false,
-    transition_type: Gtk.StackTransitionType.CROSSFADE,
-    transition_duration: 150,
-  })
-  views.add_child(tiles)
-  views.add_child(editor.widget)
+  const views = new GlidingSwap()
+  views.setup(tiles, editor.widget)
   createEffect(() => {
-    views.visible_child = editing() ? editor.widget : tiles
-    // The stack picks a focus of its own when it switches, so this has to come after it.
+    views.show_second(editing())
     if (editing()) editor.focus()
   })
+  onCleanup(() => views.teardown())
 
   return {
     widget: views,
