@@ -18,10 +18,13 @@ import { timeout, type Timer } from "ags/time"
 import type { Notifications } from "../services/notifications"
 import NotificationCard from "./NotificationCard"
 import { planPopupChanges } from "./popup-order"
+import { easeOut, mix } from "../side-panel/easing"
+import { Motion } from "../side-panel/Motion"
 
 const transitionDuration = 180
 const popupSpacing = 10
 const edgeMargin = 12
+const asideMs = 220
 
 function animationsEnabled() {
   return Gtk.Settings.get_default()?.gtk_enable_animations !== false
@@ -33,6 +36,15 @@ export type PopupBounds = {
   y: number
   width: number
   height: number
+}
+
+/** The space that the side panel takes on a monitor. */
+export type PanelGeometry = {
+  monitor: Gdk.Monitor
+  /** How far it reaches from the right edge, which grows and shrinks as it opens and closes. */
+  width: number
+  /** Its upper end, or where that is going to be if it is moving up. */
+  top: number
 }
 
 // Slides new arrivals in from the right edge (spanning the click-through right
@@ -312,10 +324,7 @@ export function createNotificationPopups(notifications: Notifications) {
   const frames = new Map<number, () => Gdk.Paintable | null>()
   const departures = new Map<number, Gdk.Paintable>()
   let pushExisting = false
-  const [panel, setPanel] = createState<{ monitor: Gdk.Monitor | null; width: number }>({
-    monitor: null,
-    width: 0,
-  })
+  const [panel, setPanel] = createState<PanelGeometry | null>(null)
   const [outputs, setOutputs] = createState(app.get_monitors())
   const [bounds, setBounds] = createState<PopupBounds | null>(null)
   const monitor = createComputed(
@@ -367,6 +376,33 @@ export function createNotificationPopups(notifications: Notifications) {
     child: scroll,
   })
   app.add_window(window)
+  // The popups only move beside the panel when it is tall enough to reach them. This is how much of
+  // the way they have moved, from 0 to 1.
+  let aside = 0
+  let asideFrom = 0
+  let asideGoal = 0
+  const asideMotion = new Motion(window, (ms) => {
+    aside = mix(asideFrom, asideGoal, easeOut(ms / asideMs))
+    place()
+  })
+  function panelWidth() {
+    const geometry = panel.peek()
+    return geometry && geometry.monitor === monitor.peek() ? geometry.width : 0
+  }
+  function makeRoom() {
+    const top = panel.peek()?.top ?? Infinity
+    const [, height] = list.measure(Gtk.Orientation.VERTICAL, scroll.width_request)
+    const goal = edgeMargin + height + popupSpacing > top ? 1 : 0
+    if (panelWidth() === 0) {
+      // The panel is only starting to open: the popups then move along with it.
+      asideMotion.stop()
+      aside = asideGoal = goal
+    } else if (goal !== asideGoal) {
+      asideFrom = aside
+      asideGoal = goal
+      asideMotion.run(0, asideMs)
+    }
+  }
   function updateInputRegion() {
     const surface = window.get_surface()
     if (!surface) return
@@ -404,6 +440,7 @@ export function createNotificationPopups(notifications: Notifications) {
       const [width, currentHeight] = window.get_default_size()
       if (width !== scroll.width_request || currentHeight !== minimum)
         window.set_default_size(scroll.width_request, minimum)
+      if (window.visible) makeRoom()
     }
     updateInputRegion()
     updateBounds()
@@ -483,13 +520,13 @@ export function createNotificationPopups(notifications: Notifications) {
       })
     }
   })
-  createEffect(() => {
-    const output = monitor()
-    const geometry = panel()
-    const visible = presented().length > 0 && Boolean(output)
+  function place() {
+    const output = monitor.peek()
+    const visible = presented.peek().length > 0 && Boolean(output)
     if (output) {
       const screen = output.get_geometry()
-      const inset = geometry.monitor === output ? geometry.width : 0
+      if (visible) makeRoom()
+      const inset = panelWidth() * aside
       const cardWidth = Math.max(1, Math.min(320, screen.width - inset - edgeMargin * 2))
       if (window.gdkmonitor !== output) window.gdkmonitor = output
       window.margin_right = Math.round(inset)
@@ -500,11 +537,18 @@ export function createNotificationPopups(notifications: Notifications) {
     }
     window.visible = visible
     updateLayout()
+  }
+  createEffect(() => {
+    monitor()
+    panel()
+    presented()
+    place()
   })
   const monitors = Gdk.Display.get_default()!.get_monitors()
   const changed = monitors.connect("items-changed", () => setOutputs(app.get_monitors()))
   onCleanup(() => {
     monitors.disconnect(changed)
+    asideMotion.stop()
     window.disconnect(realized)
     window.disconnect(mapped)
     disconnectLayout?.()
@@ -515,8 +559,6 @@ export function createNotificationPopups(notifications: Notifications) {
   })
   return {
     bounds,
-    setPanelGeometry(monitor: Gdk.Monitor | null, width: number) {
-      setPanel({ monitor, width })
-    },
+    setPanelGeometry: setPanel,
   }
 }

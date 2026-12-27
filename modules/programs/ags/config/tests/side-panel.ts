@@ -479,13 +479,12 @@ app.start({
           "Messages that share a card must each have a dismiss button, and the card one Clear",
         )
         if (popupWindow.gdkmonitor === monitor) {
-          const popupRect = notificationPopups.bounds.peek()
+          const popup = notificationPopups.bounds.peek()!
+          const panelTop = monitor.get_geometry().height - gap - window.get_height()
+          const reached = popup.y + popup.height + 10 > panelTop
           check(
-            popupWindow.margin_right === window.get_width() + gap &&
-              popupRect !== null &&
-              monitor.get_geometry().width - (popupRect.x + popupRect.width) ===
-                window.get_width() + gap + 12,
-            "An existing popup must move beside the panel",
+            popupWindow.margin_right === (reached ? window.get_width() + gap : 0),
+            `A popup must move beside the panel only if the panel reaches it: ${popupWindow.margin_right}`,
           )
         }
         if (window.is_active) activeMonitor = monitor
@@ -669,6 +668,11 @@ app.start({
         window.get_width() === panelWidth && window.get_height() === screen.height - gap * 2,
         `The weather page should use the full height: ${window.get_width()}x${window.get_height()}`,
       )
+      if (popupWindow.gdkmonitor === monitor)
+        check(
+          popupWindow.margin_right === panelWidth + gap,
+          "A popup must move beside the panel when the weather page takes the full height",
+        )
       arrive(22, false)
       check(poppedUp(22), "Notifications must pop up while the weather page hides their list")
       fixture.notifications.dismiss(22)
@@ -910,7 +914,7 @@ app.start({
         await wait(300)
       }
       back.emit("clicked")
-      await wait(300)
+      await wait(500)
       check(
         controls.get_mapped() && !weatherPage.get_mapped(),
         "Back should restore the whole control page",

@@ -20,7 +20,7 @@ import { createQuickActions } from "./QuickActions"
 import type { Notifications } from "../services/notifications"
 import { NotificationSection } from "../notifications/NotificationHistory"
 import Cairo from "cairo"
-import type { PopupBounds } from "../notifications/NotificationPopups"
+import type { PanelGeometry, PopupBounds } from "../notifications/NotificationPopups"
 
 // The space between the panel and the screen edge, the bar and the top of the screen.
 const gap = 8
@@ -48,7 +48,7 @@ export function createSidePanel({
   focusedOutput: () => string | undefined
   openWallpapers: (monitor: Gdk.Monitor) => void
   notifications: Notifications
-  onGeometry?: (monitor: Gdk.Monitor | null, width: number) => void
+  onGeometry?: (geometry: PanelGeometry | null) => void
   popupBounds?: Accessor<PopupBounds | null>
 }) {
   const [monitor, setMonitor] = createState<Gdk.Monitor | null>(null)
@@ -75,6 +75,7 @@ export function createSidePanel({
   })
   let weatherRefresh: number | undefined
   let width = maximumWidth
+  let maximumHeight = 0
 
   const backdrop = new Astal.Window({
     name: "panel-backdrop",
@@ -182,7 +183,21 @@ export function createSidePanel({
       Math.round(size.height * size.scale.y) + border * 2,
     )
   }
-  height.setup(pages, (value) => resize({ height: value }))
+  height.setup(pages, (value) => {
+    resize({ height: value })
+    reportGeometry()
+  })
+  // How much of the way the panel has come while it opens or closes.
+  let reach = 0
+  function reportGeometry() {
+    // The weather page grows to the full height in its own time.
+    const tallest = page.peek() === "weather" ? maximumHeight : height.tallest()
+    onGeometry({
+      monitor: window.gdkmonitor,
+      width: Math.round(reach * (gap + width)),
+      top: gap + maximumHeight - tallest,
+    })
+  }
   const entrance = new PanelEntrance()
   entrance.setup({
     child: height,
@@ -191,7 +206,8 @@ export function createSidePanel({
       window.margin_bottom = Math.round(gap - frame.drop)
       window.opacity = frame.opacity
       pages.show_arrival(frame)
-      onGeometry(window.gdkmonitor, Math.round(frame.reach * (gap + width)))
+      reach = frame.reach
+      reportGeometry()
     },
     onSettled: (opened) => (opened ? refreshWeather() : hide()),
   })
@@ -259,7 +275,7 @@ export function createSidePanel({
   function hide() {
     window.set_visible(false)
     setShown(false)
-    onGeometry(null, 0)
+    onGeometry(null)
   }
 
   function close(immediate = false) {
@@ -283,7 +299,7 @@ export function createSidePanel({
     backdrop.gdkmonitor = output
     const screen = output.get_geometry()
     const bar = app.get_window(`bar-${output.connector}`)?.get_height() ?? 0
-    const maximumHeight = screen.height - bar - gap * 2 - border * 2
+    maximumHeight = screen.height - bar - gap * 2 - border * 2
     width = Math.min(maximumWidth, screen.width - gap * 2)
     height.setBounds(width - border * 2, maximumHeight)
     weatherPage.widget.height_request = maximumHeight
@@ -305,6 +321,10 @@ export function createSidePanel({
   }
 
   createEffect(() => {
+    page()
+    if (monitor.peek()) reportGeometry()
+  })
+  createEffect(() => {
     const visible = open()
     volumeOsd.setPanelVisible(visible)
     if (!visible) return
@@ -323,7 +343,7 @@ export function createSidePanel({
     disconnectBackdropLayout?.()
     volumeOsd.setPanelVisible(false)
     notifications.setExpanded(false)
-    onGeometry(null, 0)
+    onGeometry(null)
     cancelWeatherRefresh()
     blurred.teardown()
     entrance.teardown()

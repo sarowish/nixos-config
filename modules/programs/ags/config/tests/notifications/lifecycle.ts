@@ -118,24 +118,47 @@ export async function lifecycle({ service, popups, window, historyWindow }: Noti
     const rect = popups.bounds.peek()
     return rect ? screenWidth - (rect.x + rect.width) : -1
   }
-  popups.setPanelGeometry(monitor, 200)
+  // Where a panel starts to come closer to the popup than the space between two popups.
+  const popupEnd = popups.bounds.peek()!.y + popups.bounds.peek()!.height + 10
+  popups.setPanelGeometry({ monitor, width: 0, top: popupEnd - 1 })
+  popups.setPanelGeometry({ monitor, width: 200, top: popupEnd - 1 })
   await wait(30)
   check(
     window.margin_right === 200 && rightGap() === 212,
     "Popup must track the panel's visible animated width",
   )
-  popups.setPanelGeometry(monitor, 400)
+  popups.setPanelGeometry({ monitor, width: 400, top: popupEnd - 1 })
   await wait(30)
   check(
     window.margin_right === 400 && rightGap() === 412,
     "Popup must remain beside the open panel",
   )
-  popups.setPanelGeometry(null, 0)
+  popups.setPanelGeometry(null)
   await wait(30)
   check(
     window.margin_right === 0 && rightGap() === 12,
     "Popup must return to the normal screen margin",
   )
+  popups.setPanelGeometry({ monitor, width: 0, top: popupEnd })
+  popups.setPanelGeometry({ monitor, width: 400, top: popupEnd })
+  await wait(30)
+  check(rightGap() === 12, "Popup must stay in place above a panel that doesn't reach it")
+  const margins = new Set<number>()
+  const observeAside = window.add_tick_callback(() => {
+    margins.add(window.margin_right)
+    return GLib.SOURCE_CONTINUE
+  })
+  popups.setPanelGeometry({ monitor, width: 400, top: 8 })
+  await wait(400)
+  window.remove_tick_callback(observeAside)
+  check(
+    rightGap() === 412 && [...margins].some((margin) => margin > 0 && margin < 400),
+    "Popup must slide aside when an open panel grows up to it",
+  )
+  popups.setPanelGeometry({ monitor, width: 400, top: popupEnd })
+  await wait(400)
+  check(rightGap() === 12, "Popup must come back when the panel no longer reaches it")
+  popups.setPanelGeometry(null)
   historyWindow.present()
   await wait(100)
   check(historyWindow.get_width() <= 440, "History content overflowed the panel")

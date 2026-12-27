@@ -62,6 +62,11 @@ export const AnimatedHeight = GObject.registerClass(
       this.onStep?.(this.current)
     }
 
+    /** The greatest height this has until the current change is over. */
+    tallest() {
+      return this.settled ? Math.max(this.current, this.target) : this.childHeight()
+    }
+
     private childHeight() {
       const [minimum] = this.childWidget!.measure(Gtk.Orientation.HORIZONTAL, -1)
       // GTK also asks for the height at other widths; only the real one decides where to go.
