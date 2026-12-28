@@ -7,7 +7,7 @@ const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) =>
     nextResolve(specifier.endsWith("/easing") ? `${specifier}.ts` : specifier, context),
 })
-const { arrivingMs, fromBottom, fromCenter, fromTop, leavingMs, popupFrame } =
+const { arrivingMs, fromBottom, fromCenter, fromCorner, fromTop, leavingMs, popupFrame } =
   await import("../widgets/popup-motion.ts")
 hooks.deregister()
 
@@ -55,7 +55,7 @@ test("centered popups stay within the screen edges", () => {
 })
 
 test("an open popup rests at exactly its own size and place, and a closed one can't be seen", () => {
-  for (const growth of [fromBottom, fromTop, fromCenter]) {
+  for (const growth of [fromBottom, fromTop, fromCenter, fromCorner]) {
     const open = popupFrame(arrivingMs, 0, growth)
     // Adding 0 turns the -0 of a popup that comes from above into 0.
     assert.deepEqual({ ...open, drop: open.drop + 0 }, { scale: 1, drop: 0, opacity: 1, reach: 1 })
@@ -65,7 +65,7 @@ test("an open popup rests at exactly its own size and place, and a closed one ca
 })
 
 test("a popup that closes while it opens never grows or gets more opaque", () => {
-  for (const growth of [fromBottom, fromTop, fromCenter]) {
+  for (const growth of [fromBottom, fromTop, fromCenter, fromCorner]) {
     let previous = popupFrame(60, 0, growth)
     for (let left = 10; left <= leavingMs; left += 10) {
       const frame = popupFrame(60, left, growth)

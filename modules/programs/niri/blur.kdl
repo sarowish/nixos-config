@@ -23,7 +23,7 @@ layer-rule {
 }
 
 layer-rule {
-    match namespace="^ags-(side-panel|wallpaper-preview-(controls|background))$"
+    match namespace="^ags-wallpaper-preview-(controls|background)$"
     geometry-corner-radius 24
     shadow {
         on
@@ -39,7 +39,7 @@ layer-rule {
 
 // These draw their own shadows, in room around their cards that must not be blurred.
 layer-rule {
-    match namespace="^ags-(launcher|wallpaper-(picker|color-picker))$"
+    match namespace="^ags-(side-panel|launcher|wallpaper-(picker|color-picker))$"
     background-effect {
         xray false
     }

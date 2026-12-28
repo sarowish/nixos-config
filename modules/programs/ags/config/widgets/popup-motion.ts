@@ -7,7 +7,7 @@ export const leavingMs = 150
 /** How a popup grows into its place and shrinks out of it. */
 export type Growth = {
   /** The part that keeps its place while the rest grows. */
-  origin: "top" | "center" | "bottom"
+  origin: "top" | "center" | "bottom" | "bottom right"
   /** The scale that it opens from. */
   from: number
   /** The scale that it closes to. */
@@ -30,6 +30,9 @@ export const fromTop: Growth = { origin: "top", from: 0.955, to: 0.972, drop: -6
 
 /** For large popups in the middle of the screen, whose edges all travel a little. */
 export const fromCenter: Growth = { origin: "center", from: 0.97, to: 0.98, drop: 0 }
+
+/** For the side panel, which grows out of the corner that it sits in, by as much as the tall popups. */
+export const fromCorner: Growth = { ...fromTop, origin: "bottom right", drop: 8 }
 
 /** How a popup looks at one moment while it opens or closes. */
 export type PopupFrame = {

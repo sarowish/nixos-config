@@ -1,22 +1,18 @@
 import { Gtk } from "ags/gtk4"
-import type { PanelFrame } from "./panel-arrival"
-import { drawStill, point, rect, renderStill, widgetStill, type Still } from "./still"
+import type { PageFrame } from "./panel-arrival"
+import { drawStill, rect, widgetStill, type Still } from "./still"
 import type { WeatherView } from "./WeatherPage"
-import { arrived } from "./WeatherScene"
 
-/** Draws the parts of a page while the panel opens or closes. */
+/** Draws the parts of a page while the panel opens. */
 export type PageArrival = {
-  draw: (snapshot: Gtk.Snapshot, frame: PanelFrame) => void
+  draw: (snapshot: Gtk.Snapshot, frame: PageFrame) => void
   release?: () => void
 }
 
 type DrawChild = (child: Gtk.Widget, snapshot: Gtk.Snapshot) => void
 
-// A row rises this far when it arrives and sinks this far when the panel closes.
-const rowRise = 12
-const rowSink = 6
-// A card comes in this far from the right, in addition to the shift of all contents.
-const cardDrift = 22
+// A row or card rises this far to its place.
+const partRise = 12
 
 /** The rows come in one after another. They move as pictures, because the panel also scales them. */
 export function controlsArrival(
@@ -37,8 +33,8 @@ export function controlsArrival(
         if (!picture) pictures.set(row, (picture = { still: widgetStill(row, pages, area), top }))
         const shown = frame.part(index)
         // A row also moves when a notification arrives or leaves in the meantime.
-        const y = top - picture.top + (1 - shown) * rowRise + (1 - frame.contents) * rowSink
-        drawStill(snapshot, picture.still, shown * frame.contents, frame.shift, y)
+        const y = top - picture.top + (1 - shown) * partRise
+        drawStill(snapshot, picture.still, shown, 0, y)
       })
     },
   }
@@ -65,34 +61,12 @@ export function weatherArrival(
   return {
     draw(snapshot, frame) {
       weather.scene.paint(snapshot, frame.entrance)
-      for (const text of texts)
-        drawStill(snapshot, text, frame.header * frame.contents, frame.shift)
+      for (const text of texts) drawStill(snapshot, text, frame.header)
       cards.forEach((card, index) => {
         const shown = frame.part(index)
-        const x = frame.shift + (1 - shown) * cardDrift
-        drawStill(snapshot, card, shown * frame.contents, x)
+        drawStill(snapshot, card, shown, 0, (1 - shown) * partRise)
       })
     },
     release: () => weather.scene.releaseClouds(),
-  }
-}
-
-/** The open page leaves as one picture over the sky, which is quicker to prepare than its parts. */
-export function weatherDeparture(
-  pages: Gtk.Widget,
-  weather: WeatherView,
-  drawChild: DrawChild,
-): PageArrival {
-  const page = rect(0, 0, pages.get_width(), weather.widget.get_height())
-  drawChild(weather.widget, new Gtk.Snapshot())
-  const sky = new Gtk.Snapshot()
-  weather.scene.paint(sky, arrived)
-  const behind: Still | null = renderStill(pages, sky.to_node(), page)
-  const contents = widgetStill(weather.content, pages, page)
-  return {
-    draw(snapshot, frame) {
-      drawStill(snapshot, behind)
-      drawStill(snapshot, contents, frame.contents, frame.shift)
-    },
   }
 }

@@ -6,8 +6,8 @@ import Pango from "gi://Pango?version=1.0"
 import { heightAround } from "./AnimatedHeight"
 import { between, mix } from "./easing"
 import { Motion } from "./Motion"
-import { controlsArrival, weatherArrival, weatherDeparture, type PageArrival } from "./page-arrival"
-import type { PanelFrame } from "./panel-arrival"
+import { controlsArrival, weatherArrival, type PageArrival } from "./page-arrival"
+import type { PageFrame } from "./panel-arrival"
 import { drawStill, point, rect, widgetStill, type Still } from "./still"
 import { color, withAlpha } from "./weather-colors"
 import {
@@ -98,8 +98,8 @@ export const PanelPages = GObject.registerClass(
     private change: { opening: boolean; frame: WeatherFrame } | null = null
     private parts: Parts | null = null
     private laidOut = false
-    // While the panel opens or closes: how far it is, and what draws the page once it has a size.
-    private arrival: { frame: PanelFrame; page: PageArrival | null } | null = null
+    // While the panel opens: how far it is, and what draws the page once it has a size.
+    private arrival: { frame: PageFrame; page: PageArrival | null } | null = null
     // Another page was opened before this one had arrived, which leaves nothing more to arrive.
     private skipping = false
     private rows!: () => Gtk.Widget[]
@@ -159,31 +159,30 @@ export const PanelPages = GObject.registerClass(
       this.motion.run(0, opening ? openingMs : closingMs)
     }
 
-    /** Shows how the page comes in or leaves while the panel opens or closes. */
-    show_arrival(frame: PanelFrame) {
-      if (frame.settled) {
+    /** Shows how much of the page has arrived while the panel opens, or null for the whole page. */
+    show_arrival(frame: PageFrame | null) {
+      if (!frame) {
         this.skipping = false
         this.endArrival()
         return
       }
-      const leaving = frame.contents < 1
-      if (this.change || (this.skipping && !leaving)) return
+      if (this.change || this.skipping) return
       if (!this.arrival) {
-        this.laidOut = leaving
+        this.laidOut = false
         // Otherwise GTK skips the layout when the page has the same size as the last time.
-        if (!leaving) this.queue_allocate()
+        this.queue_allocate()
       }
       this.arrival = { frame, page: this.arrival?.page ?? null }
-      if (this.laidOut) this.arrival.page ??= this.startArrival(leaving)
+      if (this.laidOut) this.arrival.page ??= this.startArrival()
       this.queue_draw()
     }
 
-    private startArrival(leaving: boolean) {
+    private startArrival() {
       const drawChild = (child: Gtk.Widget, snapshot: Gtk.Snapshot) =>
         this.snapshot_child(child, snapshot)
       if (this.page === "controls")
         return controlsArrival(this, this.controls, this.rows, drawChild)
-      return (leaving ? weatherDeparture : weatherArrival)(this, this.weather, drawChild)
+      return weatherArrival(this, this.weather, drawChild)
     }
 
     private endArrival() {

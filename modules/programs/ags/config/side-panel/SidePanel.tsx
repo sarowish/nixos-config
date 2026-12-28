@@ -8,6 +8,8 @@ import type { createWeather } from "../services/weather"
 import type { createMired } from "../services/mired"
 import type { createVolumeOsd } from "../services/volume-osd"
 import { registerOverlay } from "../widgets/overlays"
+import { PopupFrame, shadowRoom } from "../widgets/PopupFrame"
+import { fromCorner } from "../widgets/popup-motion"
 import { AnimatedHeight } from "./AnimatedHeight"
 import { BlurBehind } from "./BlurBehind"
 import { PanelEntrance } from "./PanelEntrance"
@@ -173,19 +175,7 @@ export function createSidePanel({
     notifications.setExpanded(open() && page() === "controls")
   })
   const height = new AnimatedHeight()
-  // The size of the open panel, and how much of it there is while it opens or closes.
-  let size = { width: 0, height: 0, scale: { x: 1, y: 1 } }
-  function resize(change: Partial<typeof size>) {
-    size = { ...size, ...change }
-    window.set_default_size(
-      Math.round(size.width * size.scale.x),
-      Math.round(size.height * size.scale.y),
-    )
-  }
-  height.setup(pages, (value) => {
-    resize({ height: value })
-    reportGeometry()
-  })
+  height.setup(pages, () => reportGeometry())
   // How much of the way the panel has come while it opens or closes.
   let reach = 0
   function reportGeometry() {
@@ -197,42 +187,62 @@ export function createSidePanel({
       top: gap + maximumHeight - tallest,
     })
   }
-  const entrance = new PanelEntrance()
-  entrance.setup({
-    child: height,
-    onFrame(frame) {
-      resize({ width: frame.width, scale: frame.scale })
-      window.margin_bottom = Math.round(gap - frame.drop)
-      window.opacity = frame.opacity
-      pages.show_arrival(frame)
-      reach = frame.reach
-      reportGeometry()
-    },
-    onSettled: (opened) => (opened ? refreshWeather() : hide()),
-  })
   const content = (
     <box
       class="panel-content"
       orientation={Gtk.Orientation.VERTICAL}
       overflow={Gtk.Overflow.HIDDEN}
     >
-      {entrance}
+      {height}
     </box>
   ) as Gtk.Box
   const blurred = new BlurBehind()
   blurred.setup(content, cornerRadius)
+  const frame = new PopupFrame({ valign: Gtk.Align.END })
+  frame.setup(blurred)
+  const entrance = new PanelEntrance(
+    frame,
+    (panel, arriving) => {
+      frame.show_frame(panel, fromCorner.origin)
+      pages.show_arrival(arriving)
+      reach = panel.reach
+      reportGeometry()
+    },
+    (opened) => (opened ? refreshWeather() : hide()),
+  )
   const window = new Astal.Window({
     name: "panel",
     namespace: "ags-side-panel",
     css_classes: ["SidePanel"],
     layer: Astal.Layer.OVERLAY,
-    anchor: Astal.WindowAnchor.BOTTOM | Astal.WindowAnchor.RIGHT,
+    // The window always covers the full height, so only the panel in it changes its size.
+    anchor: Astal.WindowAnchor.TOP | Astal.WindowAnchor.BOTTOM | Astal.WindowAnchor.RIGHT,
     // Unlike the other popups, this one lets the compositor keep it above the bar.
     exclusivity: Astal.Exclusivity.NORMAL,
-    margin_bottom: gap,
-    margin_right: gap,
+    margin_top: gap - shadowRoom.top,
+    margin_bottom: gap - shadowRoom.bottom,
+    margin_right: gap - shadowRoom.x,
     keymode: Astal.Keymode.NONE,
-    child: blurred,
+    child: frame,
+  })
+  // Clicks around the panel go to the backdrop, and a closing panel takes none at all.
+  function updateInput() {
+    const region = new Cairo.Region()
+    if (monitor.peek())
+      region.unionRectangle({
+        x: shadowRoom.x,
+        y: window.get_height() - frame.get_height() + shadowRoom.top,
+        width: Math.max(0, frame.get_width() - 2 * shadowRoom.x),
+        height: Math.max(0, frame.get_height() - shadowRoom.top - shadowRoom.bottom),
+      })
+    window.get_surface()?.set_input_region(region)
+  }
+  let disconnectLayout: (() => void) | undefined
+  const realized = window.connect_after("realize", () => {
+    disconnectLayout?.()
+    const surface = window.get_surface()!
+    const layout = surface.connect_after("layout", updateInput)
+    disconnectLayout = () => surface.disconnect(layout)
   })
   const keys = new Gtk.EventControllerKey({
     name: "panel-keys",
@@ -273,6 +283,7 @@ export function createSidePanel({
 
   function hide() {
     window.set_visible(false)
+    frame.thaw()
     setShown(false)
     onGeometry(null)
   }
@@ -280,13 +291,15 @@ export function createSidePanel({
   function close(immediate = false) {
     if (!monitor.peek()) return
     cancelWeatherRefresh()
+    // The panel keeps its last look while it closes, even if that changes what is in it.
+    if (!immediate) frame.freeze()
     setMonitor(null)
+    updateInput()
     window.keymode = Astal.Keymode.NONE
     window.set_focus(null)
-    content.can_target = false
     backdrop.set_visible(false)
     if (immediate) hide()
-    else entrance.leave(page.peek())
+    else entrance.leave()
   }
 
   function show(output: Gdk.Monitor, targetPage: PanelPage = "controls") {
@@ -302,13 +315,13 @@ export function createSidePanel({
     width = Math.min(maximumWidth, screen.width - gap * 2)
     height.setBounds(width, maximumHeight)
     weatherPage.widget.height_request = maximumHeight
-    // Until something changes the height, it is the natural one.
-    size.height = 0
-    entrance.prepare(width, targetPage)
-    content.can_target = true
+    window.set_default_size(width + 2 * shadowRoom.x, -1)
+    frame.thaw()
+    entrance.prepare(targetPage)
     window.keymode = Astal.Keymode.EXCLUSIVE
     setMonitor(output)
     setShown(true)
+    updateInput()
     backdrop.present()
     window.present()
     // GTK focuses the first control when a window opens. Start without a highlight instead, except
@@ -340,12 +353,15 @@ export function createSidePanel({
     monitors.disconnect(changed)
     backdrop.disconnect(backdropRealized)
     disconnectBackdropLayout?.()
+    window.disconnect(realized)
+    disconnectLayout?.()
     volumeOsd.setPanelVisible(false)
     notifications.setExpanded(false)
     onGeometry(null)
     cancelWeatherRefresh()
-    blurred.teardown()
     entrance.teardown()
+    frame.teardown()
+    blurred.teardown()
     height.teardown()
     pages.teardown()
     window.destroy()

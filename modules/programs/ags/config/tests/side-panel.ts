@@ -20,6 +20,7 @@ import { texturePixels } from "./texture-pixels"
 import style from "../style.scss"
 import { notificationFixture } from "./notification-fixture"
 import { createNotificationPopups } from "../notifications/NotificationPopups"
+import { shadowRoom } from "../widgets/PopupFrame"
 
 // The space around the panel. The test session has no bar for it to sit above.
 const gap = 8
@@ -128,6 +129,7 @@ app.start({
     let dispose = () => {}
     try {
       let panel!: ReturnType<typeof createSidePanel>
+      let panelCard!: Gtk.Widget
       let notificationPopups!: ReturnType<typeof createNotificationPopups>
       let fixture!: ReturnType<typeof notificationFixture>
       let setForecast!: (value: Forecast | null) => void
@@ -190,8 +192,7 @@ app.start({
           searchError: createState("")[0],
           refresh: async () => {
             weatherRefreshes++
-            const window = app.get_window("panel") as Astal.Window
-            widthAtRefresh = window.get_width()
+            widthAtRefresh = panelCard.get_width()
             updateUpdatedAt(Date.now())
           },
           search: async (query) => {
@@ -298,6 +299,8 @@ app.start({
       })
 
       const window = app.get_window("panel") as Astal.Window
+      // The window also has room for the panel's shadow.
+      panelCard = widgets(window).find((widget) => widget.has_css_class("panel-content"))!
       const popupWindow = app.get_window("notification-popups") as Astal.Window
       /** The space between the popups and the right edge of their screen. */
       const popupGap = () => {
@@ -306,21 +309,24 @@ app.start({
       }
       // Cursor snapshots need the output that actually receives keyboard focus.
       let activeMonitor: Gdk.Monitor | undefined
-      // Every width and height the window has while something opens it.
+      // Every size and right edge the panel has while something opens it.
       async function openingSizes(open: () => void) {
         const widths = new Set<number>()
         const heights = new Set<number>()
+        const edges = new Set<number>()
         const tick = window.add_tick_callback(() => {
-          if (window.get_height() > 0) {
-            widths.add(window.get_width())
-            heights.add(window.get_height())
+          const [placed, bounds] = panelCard.compute_bounds(window)
+          if (window.get_height() > 0 && placed && bounds.get_height() > 0) {
+            widths.add(bounds.get_width())
+            heights.add(bounds.get_height())
+            edges.add(Math.round(window.get_width() - bounds.get_x() - bounds.get_width()))
           }
           return true
         })
         open()
         await wait(openingMs)
         window.remove_tick_callback(tick)
-        return { widths: [...widths], heights: [...heights] }
+        return { widths: [...widths], heights: [...heights], edges: [...edges] }
       }
       // The heights of the controls themselves while something in them changes. Rows above the
       // change jump when these skip from the old height to the new one, even if the panel follows
@@ -341,28 +347,34 @@ app.start({
       for (let tries = 0; tries < 20 && !Wp.get_default()!.audio.speakers?.length; tries++)
         await wait(50)
       for (const monitor of app.get_monitors()) {
-        const { widths, heights } = await openingSizes(() => panel.toggle(monitor))
+        const { widths, heights, edges } = await openingSizes(() => panel.toggle(monitor))
         check(
           heights.every((height) => height > heights.at(-1)! * 0.8 && height <= heights.at(-1)!),
           `The panel must open close to its final height, not grow from nothing: ${heights}`,
         )
-        check(widths.length > 4, `The panel must widen smoothly: ${widths}`)
+        check(widths.length > 4, `The panel must grow smoothly: ${widths}`)
+        check(
+          edges.length === 1 && edges[0] === shadowRoom.x,
+          `The panel must keep its place at the screen edge while it grows: ${edges}`,
+        )
         check(
           window.visible && panel.monitor.peek() === monitor,
           "Panel did not open on the requested monitor",
         )
         const maximumHeight = monitor.get_geometry().height - gap * 2
         check(
-          window.get_height() <= maximumHeight,
-          `Panel overflowed the screen: ${window.get_height()}/${maximumHeight}`,
+          panelCard.get_height() <= maximumHeight,
+          `Panel overflowed the screen: ${panelCard.get_height()}/${maximumHeight}`,
         )
         check(window.get_focus() === null, "Opening the panel must not highlight a control")
         check(
-          window.get_width() <= 440,
-          `Panel overflowed its intended width: ${window.get_width()}`,
+          panelCard.get_width() <= 440,
+          `Panel overflowed its intended width: ${panelCard.get_width()}`,
         )
         check(
-          window.margin_right === gap && window.margin_bottom === gap,
+          window.margin_right + shadowRoom.x === gap &&
+            window.margin_top + shadowRoom.top === gap &&
+            window.margin_bottom + shadowRoom.bottom === gap,
           "The open panel must float beside the screen edge",
         )
         const historyGroup = widgets(window).find(
@@ -435,7 +447,7 @@ app.start({
         ) as Gtk.ScrolledWindow
         check(
           page.vadjustment.upper <= page.vadjustment.page_size &&
-            (window.get_height() < maximumHeight ||
+            (panelCard.get_height() < maximumHeight ||
               list.vadjustment.upper > list.vadjustment.page_size),
           "A long notification list must scroll before the rest of the panel does",
         )
@@ -486,10 +498,10 @@ app.start({
         )
         if (popupWindow.gdkmonitor === monitor) {
           const popup = notificationPopups.bounds.peek()!
-          const panelTop = monitor.get_geometry().height - gap - window.get_height()
+          const panelTop = monitor.get_geometry().height - gap - panelCard.get_height()
           const reached = popup.y + popup.height + 10 > panelTop
           check(
-            popupGap() === (reached ? window.get_width() + gap : 0) + 12,
+            popupGap() === (reached ? panelCard.get_width() + gap : 0) + 12,
             `A popup must move beside the panel only if the panel reaches it: ${popupGap()}`,
           )
         }
@@ -499,7 +511,7 @@ app.start({
         panel.toggle(monitor)
         await wait(openingMs)
         check(
-          window.visible && window.get_width() === widths.at(-1),
+          window.visible && panelCard.get_width() === widths.at(-1),
           "Opening the panel again while it closes must bring it back",
         )
         panel.toggle(monitor)
@@ -521,7 +533,7 @@ app.start({
         empty.some((widget) => widget instanceof Gtk.SearchEntry && widget.get_mapped()),
         "Weather without a location should open city search",
       )
-      check(window.get_width() <= 440, "The empty weather view should fit the panel")
+      check(panelCard.get_width() <= 440, "The empty weather view should fit the panel")
       panel.close()
       await wait(closingMs)
       setLocation({ id: 1, name: "Test city", detail: "Test region", latitude: 0, longitude: 0 })
@@ -601,10 +613,10 @@ app.start({
       panel.toggle(monitor)
       await wait(openingMs)
       check(
-        weatherRefreshes === 1 && widthAtRefresh === window.get_width(),
+        weatherRefreshes === 1 && widthAtRefresh === panelCard.get_width(),
         "Stale weather should refresh once after the panel has opened",
       )
-      check(window.get_width() <= 440, "Loaded weather or schedule stretched the panel")
+      check(panelCard.get_width() <= 440, "Loaded weather or schedule stretched the panel")
       const dndTile = widgets(window).find(
         (widget) =>
           widget instanceof Gtk.Button &&
@@ -653,7 +665,7 @@ app.start({
       const back = all.find(
         (widget) => widget instanceof Gtk.Button && widget.has_css_class("weather-back"),
       ) as Gtk.Button
-      const controlsHeight = window.get_height()
+      const controlsHeight = panelCard.get_height()
       summary.emit("clicked")
       await wait(500)
       check(
@@ -663,8 +675,8 @@ app.start({
       const screen = monitor.get_geometry()
       const panelWidth = Math.min(400, screen.width - gap * 2)
       check(
-        window.get_width() === panelWidth && window.get_height() === screen.height - gap * 2,
-        `The weather page should use the full height: ${window.get_width()}x${window.get_height()}`,
+        panelCard.get_width() === panelWidth && panelCard.get_height() === screen.height - gap * 2,
+        `The weather page should use the full height: ${panelCard.get_width()}x${panelCard.get_height()}`,
       )
       if (popupWindow.gdkmonitor === monitor)
         check(
@@ -714,8 +726,8 @@ app.start({
       await press(dailyKeys!, Gdk.KEY_End, Gdk.KEY_Return)
       check(title().includes(dayName(6)), "Enter should open the seventh forecast day")
       check(
-        window.get_width() === panelWidth,
-        `The day page widened the panel to ${window.get_width()}`,
+        panelCard.get_width() === panelWidth,
+        `The day page widened the panel to ${panelCard.get_width()}`,
       )
       headerButton("Previous day").emit("clicked")
       await wait(300)
@@ -758,8 +770,8 @@ app.start({
         option.emit("clicked")
         await wait(40)
         check(
-          window.get_width() === panelWidth,
-          `Choosing a forecast measurement widened the panel to ${window.get_width()}`,
+          panelCard.get_width() === panelWidth,
+          `Choosing a forecast measurement widened the panel to ${panelCard.get_width()}`,
         )
       }
       const measurementMenu = widgets(weatherPage).find(
@@ -919,8 +931,8 @@ app.start({
       )
       await wait(200)
       check(
-        window.get_height() === controlsHeight,
-        `The panel must shrink back to its controls: ${window.get_height()}/${controlsHeight}`,
+        panelCard.get_height() === controlsHeight,
+        `The panel must shrink back to its controls: ${panelCard.get_height()}/${controlsHeight}`,
       )
       check(
         window.get_focus() === summary,
@@ -929,7 +941,9 @@ app.start({
       summary.emit("clicked")
       await wait(150)
       check(
-        controls.get_mapped() && weatherPage.get_mapped() && window.get_height() > controlsHeight,
+        controls.get_mapped() &&
+          weatherPage.get_mapped() &&
+          panelCard.get_height() > controlsHeight,
         "The panel should grow from the controls into the weather page",
       )
       back.emit("clicked")
@@ -938,7 +952,7 @@ app.start({
         controls.get_mapped() &&
           !weatherPage.get_mapped() &&
           controls.can_target &&
-          window.get_height() === controlsHeight,
+          panelCard.get_height() === controlsHeight,
         "Going back before the weather page has opened should leave the controls as they were",
       )
       const hiddenFrames = animationFrames
@@ -982,7 +996,7 @@ app.start({
         !plot.get_mapped() && weatherPage.get_mapped(),
         "Changing cities should hide the previous forecast while keeping weather open",
       )
-      check(window.get_width() <= 440, "A long city name should not widen the panel")
+      check(panelCard.get_width() <= 440, "A long city name should not widen the panel")
       setLocation({ id: 1, name: "Test city", detail: "Test region", latitude: 0, longitude: 0 })
       setForecast({
         ...forecast,
@@ -1021,7 +1035,7 @@ app.start({
       })
       await wait(80)
       check(
-        widgetFrame(plot, window).height > 0 && window.get_width() === panelWidth,
+        widgetFrame(plot, window).height > 0 && panelCard.get_width() === panelWidth,
         "Missing measurements should leave a usable weather page without overflowing",
       )
       setForecast(forecast)
@@ -1125,10 +1139,10 @@ app.start({
         `Opening the shutdown editor must move the rows above it smoothly: ${editorHeights}`,
       )
       check(
-        editor.get_mapped() && window.get_height() <= screen.height - gap * 2,
+        editor.get_mapped() && panelCard.get_height() <= screen.height - gap * 2,
         "The shutdown editor overflowed the monitor",
       )
-      check(window.get_width() === panelWidth, "The shutdown editor stretched the panel")
+      check(panelCard.get_width() === panelWidth, "The shutdown editor stretched the panel")
       check(
         duration.text === "1 h 35 min" && confirm.label === "Update" && !confirm.sensitive,
         "An existing schedule should open unchanged, with nothing to update yet",
@@ -1283,7 +1297,7 @@ app.start({
         fixture.notifications.snapshot.peek().history.length === 0 && !section.get_mapped(),
         "Clearing every notification must hide their section",
       )
-      const emptyHeight = window.get_height()
+      const emptyHeight = panelCard.get_height()
       const receive = (id: number, app: string) =>
         fixture.state.receive({ ...retained, id, app, critical: false }, 0)
       const changes: [string, () => void][] = [
@@ -1299,8 +1313,8 @@ app.start({
         check(heights.length > 4, `${name} must move the rows above it smoothly: ${heights}`)
       }
       check(
-        window.get_height() === emptyHeight,
-        `Cleared notifications must not leave space behind: ${window.get_height()}/${emptyHeight}`,
+        panelCard.get_height() === emptyHeight,
+        `Cleared notifications must not leave space behind: ${panelCard.get_height()}/${emptyHeight}`,
       )
       receive(12, "First app")
       await wait(300)

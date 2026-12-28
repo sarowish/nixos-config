@@ -31,8 +31,6 @@ window.SidePanel {
     --selected: color-mix(in srgb, var(--pastel) 34%, var(--surface));
     --selected-hover: color-mix(in srgb, var(--pastel) 42%, var(--surface));
     --on-selected: color-mix(in srgb, var(--pastel) 35%, #ffffff);
-    // The compositor draws the shadow.
-    box-shadow: none;
   }
 
   .panel-title {

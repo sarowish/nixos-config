@@ -43,7 +43,8 @@ export class CardPicture {
   }
 }
 
-/** Surrounds a card with room for its shadow, and grows or shrinks it from an edge or its centre. */
+/** Surrounds a card with room for its shadow, and grows or shrinks it from an edge, a corner
+ * or its centre. */
 export const PopupFrame = GObject.registerClass(
   class PopupFrame extends Gtk.Widget {
     private card!: Gtk.Widget
@@ -87,11 +88,16 @@ export const PopupFrame = GObject.registerClass(
     private place() {
       const { scale, drop } = this.frame
       const { width, height } = this.picture
-      const fixed = { top: 0, center: height / 2, bottom: height }[this.origin]
+      const { x, y } = {
+        top: { x: width / 2, y: 0 },
+        center: { x: width / 2, y: height / 2 },
+        bottom: { x: width / 2, y: height },
+        "bottom right": { x: width, y: height },
+      }[this.origin]
       return new Gsk.Transform()
-        .translate(point(shadowRoom.x + width / 2, shadowRoom.top + fixed + drop))!
+        .translate(point(shadowRoom.x + x, shadowRoom.top + y + drop))!
         .scale(scale, scale)!
-        .translate(point(-width / 2, -fixed))
+        .translate(point(-x, -y))
     }
 
     vfunc_get_request_mode() {
