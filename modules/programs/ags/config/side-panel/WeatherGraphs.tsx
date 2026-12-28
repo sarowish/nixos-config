@@ -10,7 +10,7 @@ import {
   type WeatherDay,
   type WeatherQuarter,
 } from "../services/weather-state"
-import { color, weatherColors } from "./weather-colors"
+import { color, pageColors } from "./weather-colors"
 
 type Ink = ReturnType<typeof color>
 
@@ -101,7 +101,7 @@ export function WindCompass({ direction }: { direction: Accessor<number | null> 
       cr.save()
       cr.translate(cx, cy)
       cr.rotate(((degrees + 180) * Math.PI) / 180)
-      ink(cr, color(weatherColors.wind))
+      ink(cr, color(pageColors.wind))
       cr.setLineWidth(2.5)
       cr.setLineCap(Cairo.LineCap.ROUND)
       cr.moveTo(0, 12)
@@ -264,7 +264,7 @@ export function SkyPath({
       cr.setLineWidth(2)
       cr.setDash([2, 5], 0)
       cr.setLineCap(Cairo.LineCap.ROUND)
-      ink(cr, color(weatherColors.moon), 0.35)
+      ink(cr, color(pageColors.moon), 0.35)
       arc(moonRise, 1)
       cr.stroke()
       cr.setDash([], 0)
@@ -273,7 +273,7 @@ export function SkyPath({
       cr.stroke()
       if (sun.state === "day" && sun.progress !== null) {
         const gradient = new Cairo.LinearGradient(0, base - sunRise, 0, base)
-        const sunInk = color(weatherColors.sun)
+        const sunInk = color(pageColors.sun)
         gradient.addColorStopRGBA(0, sunInk.red, sunInk.green, sunInk.blue, 0.22)
         gradient.addColorStopRGBA(1, sunInk.red, sunInk.green, sunInk.blue, 0)
         arc(sunRise, sun.progress)
@@ -290,16 +290,16 @@ export function SkyPath({
       }
       if (lunar.state === "up") {
         const at = position(moonRise, Math.max(0, Math.min(1, lunar.progress)))
-        ink(cr, color(weatherColors.moon))
+        ink(cr, color(pageColors.moon))
         cr.arc(at.x, at.y, 6, 0, Math.PI * 2)
         cr.fill()
       }
       if (sun.state === "day" && sun.progress !== null) {
         const at = position(sunRise, sun.progress)
-        ink(cr, color(weatherColors.sun), 0.25)
+        ink(cr, color(pageColors.sun), 0.25)
         cr.arc(at.x, at.y, 12, 0, Math.PI * 2)
         cr.fill()
-        ink(cr, color(weatherColors.sun))
+        ink(cr, color(pageColors.sun))
         cr.arc(at.x, at.y, 7, 0, Math.PI * 2)
         cr.fill()
       }
@@ -358,7 +358,7 @@ export function MoonDisc({
     cr.fill()
     if (value === null) return
     litMoon(cr, radius, value, south.peek())
-    ink(cr, color(weatherColors.moon))
+    ink(cr, color(pageColors.moon))
     cr.fill()
   }).track(phase, south)
 }
@@ -395,7 +395,7 @@ export function NowcastBars({
       items.forEach((item) => {
         if (!item.precipitation) return
         const barHeight = Math.max(3, (item.precipitation / maximum) * (base - 4))
-        ink(cr, color(snow.peek() ? weatherColors.snow : weatherColors.rain), 0.9)
+        ink(cr, color(snow.peek() ? pageColors.snow : pageColors.rain), 0.9)
         capsule(cr, start(item) + step * 0.18, base - barHeight, step * 0.64, barHeight + 3)
         cr.fill()
       })

@@ -22,7 +22,7 @@ import {
   type WeatherDay,
   type WeatherHour,
 } from "../services/weather-state"
-import { airQualityColors, iconColors, uvColors, weatherColors } from "./weather-colors"
+import { pageAirQualityColors, iconColors, pageUvColors, pageColors } from "./weather-colors"
 import { measurement, weatherTime } from "./weather-format"
 import { distance, duration } from "./weather-trends"
 import {
@@ -189,7 +189,7 @@ function UvTile({ uv, note }: { uv: Accessor<number | null>; note: Accessor<stri
       unit={uv((value) => (value === null ? "" : uvLevel(value).label))}
     >
       <LevelRail
-        colors={uvColors}
+        colors={pageUvColors}
         position={uv((value) => (value === null ? null : uvPosition(value)))}
       />
       <label class="muted" xalign={0} wrap label={note} />
@@ -201,7 +201,7 @@ function UvTile({ uv, note }: { uv: Accessor<number | null>; note: Accessor<stri
 export function AirTile({ index, note }: { index: Accessor<number | null>; note: string }) {
   const level = index((value) => (value === null ? null : airQualityLevel(value)))
   const tint = level((value) =>
-    value === null ? weatherColors.cloud : airQualityColors[value.level],
+    value === null ? pageColors.cloud : pageAirQualityColors[value.level],
   )
   return (
     <box
@@ -259,7 +259,7 @@ export function DetailTiles({
             fraction={conditions((value) =>
               value?.humidity == null ? null : value.humidity / 100,
             )}
-            tint={weatherColors.humidity}
+            tint={pageColors.humidity}
           />
           <label
             class="tile-detail"
@@ -347,7 +347,7 @@ export function AirQualityCard({ weather, now }: { weather: Weather; now: Access
   })
   const level = index((value) => (value === null ? null : airQualityLevel(value)))
   const tint = level((value) =>
-    value === null ? weatherColors.cloud : airQualityColors[value.level],
+    value === null ? pageColors.cloud : pageAirQualityColors[value.level],
   )
   const dominant = weather.airQuality((value) => {
     const known = value?.pollutants.filter((item) => item.index !== null) ?? []
@@ -405,8 +405,8 @@ export function AirQualityCard({ weather, now }: { weather: Weather; now: Access
                 fraction={item((value) => (value?.index == null ? null : value.index / 100))}
                 tint={item((value) =>
                   value?.index == null
-                    ? weatherColors.cloud
-                    : airQualityColors[airQualityLevel(value.index).level],
+                    ? pageColors.cloud
+                    : pageAirQualityColors[airQualityLevel(value.index).level],
                 )}
               />
               <label
@@ -786,7 +786,7 @@ export function DayTiles({
             fraction={day((value) =>
               value?.sunshine == null || !value.daylight ? null : value.sunshine / value.daylight,
             )}
-            tint={weatherColors.sun}
+            tint={pageColors.sun}
           />
           <label
             class="muted"

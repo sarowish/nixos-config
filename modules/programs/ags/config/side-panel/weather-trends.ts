@@ -10,7 +10,7 @@ import {
   type WeatherDay,
   type WeatherHour,
 } from "../services/weather-state"
-import { airQualityColors, iconColors, uvColors, weatherColors } from "./weather-colors"
+import { pageAirQualityColors, iconColors, pageUvColors, pageColors } from "./weather-colors"
 import { measurement, weatherTime } from "./weather-format"
 import type { TrendColumn, TrendMetric, TrendSeries } from "./WeatherTrend"
 
@@ -40,7 +40,7 @@ const amount = (value: number) =>
 const percentFooter = (value: number | null) =>
   value === null || value < 10
     ? undefined
-    : { text: `${Math.round(value)}%`, color: weatherColors.rain }
+    : { text: `${Math.round(value)}%`, color: pageColors.rain }
 const chance = (value: number | null) => `${measurement(value, "%")} chance`
 
 function snowNote(value: { snowfall: number | null }) {
@@ -112,8 +112,8 @@ function bars(
 ): TrendSeries {
   return { kind: "bars", values, color, format, label: "above", caps }
 }
-const uvColor = (value: number) => uvColors[uvLevel(value).level]
-const airColor = (value: number) => airQualityColors[airQualityLevel(value).level]
+const uvColor = (value: number) => pageUvColors[uvLevel(value).level]
+const airColor = (value: number) => pageAirQualityColors[airQualityLevel(value).level]
 const rounded = (value: number) => `${Math.round(value)}`
 
 export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
@@ -128,12 +128,12 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         line(
           hours.map((hour) => hour.temperature),
-          weatherColors.temperature,
+          pageColors.temperature,
           temperature,
         ),
       ],
       domain: extent(hours.map((hour) => hour.temperature)),
-      backdrop: { values: hours.map((hour) => hour.chance), max: 100, color: weatherColors.rain },
+      backdrop: { values: hours.map((hour) => hour.chance), max: 100, color: pageColors.rain },
     }),
   },
   {
@@ -147,11 +147,11 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
           description: `${measurement(hour.precipitation, " mm", 1)}${snowNote(hour)} · ${chance(hour.chance)}`,
         })),
         series: [
-          bars(values, weatherColors.rain, amount),
+          bars(values, pageColors.rain, amount),
           // Snow-dominated hours are drawn over the rain bars in the snow colour.
           bars(
             hours.map((hour) => (frozen(hour) ? hour.precipitation : null)),
-            weatherColors.snow,
+            pageColors.snow,
             () => "",
           ),
         ],
@@ -173,7 +173,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         bars(
           hours.map((hour) => hour.wind),
-          weatherColors.wind,
+          pageColors.wind,
           rounded,
           hours.map((hour) => hour.gusts),
         ),
@@ -191,7 +191,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         line(
           hours.map((hour) => hour.feelsLike),
-          weatherColors.feels,
+          pageColors.feels,
           temperature,
         ),
       ],
@@ -231,7 +231,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         line(
           hours.map((hour) => hour.humidity),
-          weatherColors.humidity,
+          pageColors.humidity,
           (value) => `${Math.round(value)}%`,
         ),
       ],
@@ -248,7 +248,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         bars(
           hours.map((hour) => hour.cloudCover),
-          weatherColors.cloud,
+          pageColors.cloud,
           (value) => `${Math.round(value)}`,
         ),
       ],
@@ -265,7 +265,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
       series: [
         line(
           hours.map((hour) => hour.pressure),
-          weatherColors.pressure,
+          pageColors.pressure,
           rounded,
         ),
       ],
@@ -284,9 +284,7 @@ export const hourlyMetrics: TrendMetric<WeatherHour, TrendContext>[] = [
         columns: hourColumns(hours, context, (hour) => ({
           description: `${distance(hour.visibility)} visibility`,
         })),
-        series: [
-          line(values, weatherColors.visibility, (value) => value.toFixed(value < 10 ? 1 : 0)),
-        ],
+        series: [line(values, pageColors.visibility, (value) => value.toFixed(value < 10 ? 1 : 0))],
         domain: scale(values, 10),
       }
     },
@@ -326,19 +324,19 @@ export const dailyMetrics: TrendMetric<WeatherDay, TrendContext>[] = [
       series: [
         line(
           days.map((day) => day.high),
-          weatherColors.temperature,
+          pageColors.temperature,
           temperature,
         ),
         line(
           days.map((day) => day.low),
-          weatherColors.cold,
+          pageColors.cold,
           temperature,
           "below",
           true,
         ),
       ],
       domain: extent([...days.map((day) => day.high), ...days.map((day) => day.low)], 0.05),
-      backdrop: { values: days.map((day) => day.chance), max: 100, color: weatherColors.rain },
+      backdrop: { values: days.map((day) => day.chance), max: 100, color: pageColors.rain },
     }),
   },
   {
@@ -352,10 +350,10 @@ export const dailyMetrics: TrendMetric<WeatherDay, TrendContext>[] = [
           description: `${measurement(day.precipitation, " mm", 1)}${snowNote(day)} · ${chance(day.chance)}`,
         })),
         series: [
-          bars(values, weatherColors.rain, amount),
+          bars(values, pageColors.rain, amount),
           bars(
             days.map((day) => (frozen(day) ? day.precipitation : null)),
-            weatherColors.snow,
+            pageColors.snow,
             () => "",
           ),
         ],
@@ -377,7 +375,7 @@ export const dailyMetrics: TrendMetric<WeatherDay, TrendContext>[] = [
       series: [
         bars(
           days.map((day) => day.wind),
-          weatherColors.wind,
+          pageColors.wind,
           rounded,
           days.map((day) => day.gusts),
         ),
@@ -395,12 +393,12 @@ export const dailyMetrics: TrendMetric<WeatherDay, TrendContext>[] = [
       series: [
         line(
           days.map((day) => day.feelsHigh),
-          weatherColors.feels,
+          pageColors.feels,
           temperature,
         ),
         line(
           days.map((day) => day.feelsLow),
-          weatherColors.cold,
+          pageColors.cold,
           temperature,
           "below",
           true,
@@ -447,7 +445,7 @@ export const dailyMetrics: TrendMetric<WeatherDay, TrendContext>[] = [
         series: [
           bars(
             days.map((day) => hours(day.sunshine)),
-            weatherColors.sun,
+            pageColors.sun,
             (value) => (value < 0.05 ? "0h" : `${value.toFixed(value < 10 ? 1 : 0)}h`),
             days.map((day) => hours(day.daylight)),
           ),
