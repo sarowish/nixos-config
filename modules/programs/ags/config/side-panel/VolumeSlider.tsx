@@ -2,18 +2,11 @@ import { createEffect, onCleanup, type Accessor } from "ags"
 import { Gtk } from "ags/gtk4"
 import GLib from "gi://GLib?version=2.0"
 import type Cairo from "cairo"
+import { color, faded, mix, trackColor, trackHeight, trackRadius } from "./slider-track"
 import { volumeSegments } from "./volume-segments"
 
-type Color = [number, number, number, number]
-
-function color(widget: Gtk.Widget): Color {
-  const value = widget.get_color()
-  return [value.red, value.green, value.blue, value.alpha]
-}
-
-function mix(a: Color, b: Color, amount: number): Color {
-  return a.map((value, index) => value + (b[index] - value) * amount) as Color
-}
+// The corners on both sides of the gap at 100%.
+const splitRadius = 8
 
 function roundedRectangle(
   cr: Cairo.Context,
@@ -22,7 +15,7 @@ function roundedRectangle(
   width: number,
   height: number,
   rightRadius: number,
-  leftRadius = 11,
+  leftRadius = trackRadius,
 ) {
   const left = Math.min(leftRadius, width / 2, height / 2)
   const right = Math.min(rightRadius, width / 2, height / 2)
@@ -80,25 +73,27 @@ export default function VolumeSlider({
     drawing.set_draw_func((widget, cr, _width, height) => {
       const bounds = scale.get_range_rect()
       if (bounds.width <= 0) return
-      const y = (height - 22) / 2
+      const y = (height - trackHeight) / 2
       const foreground = color(scale)
-      const track: Color = [...foreground.slice(0, 3), foreground[3] * 0.08] as Color
-      const muted: Color = [...foreground.slice(0, 3), foreground[3] * 0.25] as Color
+      const track = trackColor(color(drawings[0].drawing), foreground)
+      const muted = faded(foreground, 0.25)
       const value = scale.get_value()
       const segment = volumeSegments(bounds.width, value)[kind]
       if (segment.width <= 0) return
       const x = bounds.x + segment.x
-      const leftRadius = kind === "boost" ? 8 : 11
-      const rightRadius = kind === "normal" ? 8 : 11
-      roundedRectangle(cr, x, y, segment.width, 22, rightRadius, leftRadius)
+      const leftRadius = kind === "boost" ? splitRadius : trackRadius
+      const rightRadius = kind === "normal" ? splitRadius : trackRadius
+      roundedRectangle(cr, x, y, segment.width, trackHeight, rightRadius, leftRadius)
       cr.setSourceRGBA(...track)
       cr.fill()
       if (segment.filled <= 0) return
       const activeHover = segment.active ? hover : 0
       const fill = mute.peek() ? muted : color(widget)
       const fillRadius =
-        kind === "normal" && segment.filled === segment.width ? 8 : 11 - activeHover * 7
-      roundedRectangle(cr, x, y, segment.filled, 22, fillRadius, leftRadius)
+        kind === "normal" && segment.filled === segment.width
+          ? splitRadius
+          : trackRadius - activeHover * 9
+      roundedRectangle(cr, x, y, segment.filled, trackHeight, fillRadius, leftRadius)
       cr.setSourceRGBA(...fill)
       cr.fillPreserve()
       if (!activeHover) {
@@ -108,7 +103,7 @@ export default function VolumeSlider({
       cr.save()
       cr.clip()
       const capWidth = Math.min(segment.filled, 16 + activeHover * 4)
-      cr.rectangle(x + segment.filled - capWidth, y, capWidth, 22)
+      cr.rectangle(x + segment.filled - capWidth, y, capWidth, trackHeight)
       cr.setSourceRGBA(...mix(fill, foreground, activeHover * 0.35))
       cr.fill()
       cr.restore()

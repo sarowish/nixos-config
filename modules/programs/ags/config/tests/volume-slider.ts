@@ -38,7 +38,10 @@ app.start({
             updateVolume(value)
           },
         })
-        const content = new Gtk.Box({ css_classes: ["audio-card"], width_request: 340 })
+        const content = new Gtk.Box({
+          css_classes: ["panel-content", "audio-card"],
+          width_request: 340,
+        })
         content.append(slider)
         window = new Astal.Window({
           namespace: "ags-volume-slider-smoke",
@@ -95,7 +98,7 @@ app.start({
         scale.get_value() === 1.25 && requests.length === 0,
         "External updates must refresh the control without changing audio",
       )
-      check(slider.get_height() <= 28, "The invisible magnetic stop enlarged the slider")
+      check(slider.get_height() <= 32, "The invisible magnetic stop enlarged the slider")
       pixels = frame()
       check(pixels(center)[3] === 0, "Boost must not paint over the 100% gap")
       check(
@@ -142,7 +145,7 @@ app.start({
       const end = bounds.x + (normalEnd - bounds.x) * 0.75
       const capX = end - 10
       const cornerX = Math.floor(end) - 1
-      const cornerY = (slider.get_height() - 22) / 2 + 4
+      const cornerY = (slider.get_height() - 28) / 2 + 4
       scale.set_state_flags(Gtk.StateFlags.PRELIGHT, false)
       await wait(180)
       const hovered = frame()
@@ -171,7 +174,7 @@ app.start({
       setVolume(1.5)
       await wait(50)
       const full = frame()
-      const seamTop = (slider.get_height() - 22) / 2
+      const seamTop = (slider.get_height() - 28) / 2
       check(
         full(normalEnd - 1, seamTop)[3] === 0 && full(boostStart, seamTop)[3] === 0,
         "The facing corners at the split should be slightly rounded",

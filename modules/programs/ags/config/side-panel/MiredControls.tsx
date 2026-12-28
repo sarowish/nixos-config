@@ -207,7 +207,7 @@ export function createMiredControls(mired: ReturnType<typeof createMired>) {
         restore()
       }}
     >
-      <box spacing={10} sensitive={mired.state((value) => value.available)}>
+      <box class="mired-header" spacing={10} sensitive={mired.state((value) => value.available)}>
         {toggle}
         <label class="section-title" xalign={0} hexpand label="Colour temperature" />
         <box class="mired-readout" spacing={3} valign={Gtk.Align.CENTER}>

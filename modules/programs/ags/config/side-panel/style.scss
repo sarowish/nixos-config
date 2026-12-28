@@ -1,12 +1,38 @@
+@use "../styles/soft" as soft;
+
+// The space between the edge of the panel and the sections in it.
+$inset: 10px;
+$section-radius: soft.inner-radius($inset);
+// Also `trackHeight` in slider-track.ts.
+$slider-height: 28px;
+
+@mixin control-on {
+  color: var(--pastel);
+  background: color-mix(in srgb, var(--pastel) 20%, var(--surface));
+  &:hover {
+    background: color-mix(in srgb, var(--pastel) 28%, var(--surface));
+  }
+}
+
 window.SidePanel {
-  color: #{"@foreground"};
   background: transparent;
-  font-family: "Fira Sans";
 
   .panel-content {
-    border: 5px solid #{"@background"};
-    border-radius: 20px;
-    background: #{"alpha(mix(@background, @foreground, 0.08), 0.8)"};
+    @include soft.large-card;
+    // Nearly neutral, so that the pastel of what is on stands out from it.
+    --section: color-mix(in srgb, #e8ebf8 6.5%, var(--surface));
+    --button: color-mix(in srgb, color-mix(in srgb, var(--pastel), #e8ebf8) 14%, var(--surface));
+    --button-hover: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--pastel), #e8ebf8) 22%,
+      var(--surface)
+    );
+    // A selected choice. It is quieter than `--pastel`, which marks what is on and the main button.
+    --selected: color-mix(in srgb, var(--pastel) 34%, var(--surface));
+    --selected-hover: color-mix(in srgb, var(--pastel) 42%, var(--surface));
+    --on-selected: color-mix(in srgb, var(--pastel) 35%, #ffffff);
+    // The compositor draws the shadow.
+    box-shadow: none;
   }
 
   .panel-title {
@@ -18,7 +44,7 @@ window.SidePanel {
     font-weight: 600;
   }
   .muted {
-    color: #{"alpha(@foreground, 0.6)"};
+    color: var(--text-muted);
     font-size: 12px;
   }
   .error {
@@ -26,10 +52,10 @@ window.SidePanel {
     font-size: 12px;
   }
   .control-page > viewport > box {
-    padding: 18px;
+    padding: $inset;
   }
   .row-arrow {
-    color: #{"alpha(@foreground, 0.6)"};
+    color: var(--text-muted);
   }
 
   button {
@@ -38,20 +64,20 @@ window.SidePanel {
     min-width: 0;
     color: inherit;
     border: none;
-    border-radius: 10px;
-    background: #{"alpha(@foreground, 0.06)"};
+    border-radius: 12px;
+    background: var(--button);
     box-shadow: none;
     text-shadow: none;
     transition: background-color 120ms ease;
 
     &:hover {
-      background: #{"alpha(@foreground, 0.12)"};
+      background: var(--button-hover);
     }
     &:active {
-      background: #{"alpha(@accent, 0.18)"};
+      background: var(--selected);
     }
     &:focus-visible {
-      outline: 2px solid #{"@accent"};
+      outline: 2px solid var(--pastel);
       outline-offset: -2px;
     }
     &:disabled {
@@ -61,26 +87,26 @@ window.SidePanel {
       padding: 7px;
       background: transparent;
       &:hover {
-        background: #{"alpha(@foreground, 0.1)"};
+        background: var(--button);
       }
       &:active {
-        background: #{"alpha(@accent, 0.18)"};
+        background: var(--selected);
       }
     }
     &.primary {
-      background: #{"@accent"};
-      color: #{"@background"};
+      background: var(--pastel);
+      color: var(--on-pastel);
       font-weight: 600;
 
       &:hover {
-        background: #{"mix(@accent, @foreground, 0.12)"};
+        background: color-mix(in srgb, var(--pastel), #ffffff 18%);
       }
       &:active {
-        background: #{"mix(@accent, @background, 0.12)"};
+        background: color-mix(in srgb, var(--pastel), var(--surface) 14%);
       }
       &:disabled {
-        background: #{"alpha(@foreground, 0.08)"};
-        color: #{"@foreground"};
+        background: var(--button);
+        color: var(--text);
       }
     }
     &.close-button,
@@ -88,10 +114,10 @@ window.SidePanel {
       padding: 3px;
       border-radius: 50%;
       background: transparent;
-      color: #{"alpha(@foreground, 0.6)"};
+      color: var(--text-muted);
       &:hover {
-        background: #{"alpha(@foreground, 0.12)"};
-        color: #{"@foreground"};
+        background: var(--button-hover);
+        color: var(--text);
       }
     }
     &.back-button {
@@ -103,24 +129,22 @@ window.SidePanel {
   entry {
     min-height: 30px;
     padding: 4px 9px;
-    border-radius: 8px;
-    border: 1px solid #{"alpha(@foreground, 0.14)"};
+    border-radius: 10px;
+    border: 1px solid transparent;
     color: inherit;
-    background: #{"alpha(@background, 0.5)"};
+    background: var(--button);
     box-shadow: none;
     &:focus-within {
-      border-color: #{"@accent"};
+      border-color: var(--pastel);
     }
   }
 
   .weather-summary {
-    // The hover fill reaches past the row, so its contents line up with the sections below.
-    margin: -6px -8px;
-    padding: 6px 8px;
-    border-radius: 12px;
+    padding: 8px 10px;
+    border-radius: $section-radius;
     background: transparent;
     &:hover {
-      background: #{"alpha(@foreground, 0.06)"};
+      background: var(--section);
     }
   }
   .temperature {
@@ -132,13 +156,16 @@ window.SidePanel {
   .location-result {
     padding: 10px;
   }
+  .weather-footer {
+    padding: 0 10px;
+  }
   .weather-footer button.link {
     padding: 0;
     font-size: 11px;
     background: transparent;
-    color: #{"alpha(@foreground, 0.55)"};
+    color: var(--text-muted);
     &:hover {
-      color: #{"@foreground"};
+      color: var(--text);
     }
   }
   .updated-at {
@@ -152,14 +179,14 @@ window.SidePanel {
     }
   }
   .weather-location-search {
-    padding: 0 18px 16px;
+    padding: 0 $inset 16px;
   }
   .weather-content {
-    padding: 0 16px 20px;
+    padding: 0 $inset $inset;
   }
   .weather-hero {
     min-height: 236px;
-    padding: 8px 4px 28px;
+    padding: 8px 10px 28px;
     text-shadow: 0 2px 10px #{"alpha(@background, 0.42)"};
   }
   .weather-local-time {
@@ -184,8 +211,8 @@ window.SidePanel {
   }
   .weather-section {
     padding: 14px 16px;
-    border-radius: 12px;
-    background: #{"alpha(@foreground, 0.05)"};
+    border-radius: $section-radius;
+    background: var(--section);
   }
 
   .trend-card {
@@ -230,11 +257,11 @@ window.SidePanel {
       }
       &:hover slider,
       &.hovering slider {
-        background: #{"alpha(@accent, 0.65)"};
+        background: color-mix(in srgb, var(--pastel) 65%, transparent);
       }
       &.dragging slider,
       &:active slider {
-        background: #{"@accent"};
+        background: var(--pastel);
       }
     }
   }
@@ -250,29 +277,30 @@ window.SidePanel {
     padding: 6px 9px;
     border-radius: 8px;
     font-size: 12px;
-    background: #{"alpha(@foreground, 0.06)"};
-
-    &:hover {
-      background: #{"alpha(@foreground, 0.12)"};
-    }
   }
   button.trend-metric:checked,
   .trend-metric.more.active > button {
-    background: #{"alpha(@accent, 0.28)"};
+    background: var(--selected);
+    color: var(--on-selected);
     font-weight: 600;
   }
   .trend-metric-menu > contents {
     padding: 6px;
-    border-radius: 14px;
-    background: #{"mix(@background, @foreground, 0.08)"};
-    border: 1px solid #{"alpha(@foreground, 0.1)"};
+    border: none;
+    border-radius: 16px;
+    color: var(--text);
+    background: var(--section);
   }
   button.trend-metric-option {
     padding: 7px 12px;
     background: transparent;
     font-size: 13px;
+    &:hover {
+      background: var(--button);
+    }
     &.active {
-      background: #{"alpha(@accent, 0.2)"};
+      background: var(--selected);
+      color: var(--on-selected);
     }
   }
   .trend-chart {
@@ -335,19 +363,18 @@ window.SidePanel {
   }
 
   .mired-card {
+    .mired-header {
+      padding: 0 10px 0 6px;
+    }
     .mired-toggle {
       padding: 8px;
     }
     &:not(.mired-off) .mired-toggle {
-      color: #{"@accent"};
-      background: #{"alpha(@accent, 0.2)"};
-      &:hover {
-        background: #{"alpha(@accent, 0.28)"};
-      }
+      @include control-on;
     }
 
     .mired-readout {
-      // Lines the value up with the right edge of the slider below.
+      // Lines the value up with the one of the volume.
       margin-right: -7px;
       padding: 2px 6px;
       border-radius: 8px;
@@ -357,11 +384,11 @@ window.SidePanel {
         border-color 120ms ease;
 
       &:hover {
-        background: #{"alpha(@foreground, 0.06)"};
+        background: var(--button);
       }
       &:focus-within {
-        background: #{"alpha(@background, 0.55)"};
-        border-color: #{"@accent"};
+        background: var(--button);
+        border-color: var(--pastel);
       }
 
       entry.mired-value {
@@ -374,7 +401,7 @@ window.SidePanel {
         box-shadow: none;
         outline: none;
         color: inherit;
-        caret-color: #{"@accent"};
+        caret-color: var(--pastel);
         font-size: 14px;
         font-weight: 500;
         font-feature-settings: "tnum";
@@ -392,7 +419,7 @@ window.SidePanel {
     }
 
     &.mired-off .mired-readout {
-      color: #{"alpha(@foreground, 0.6)"};
+      color: var(--text-muted);
     }
 
     &.mired-invalid .mired-readout {
@@ -405,12 +432,12 @@ window.SidePanel {
   }
 
   .mired-paint {
-    color: #{"@accent"};
+    color: var(--pastel);
     font-size: 11px;
   }
 
   .mired-slider {
-    color: #{"@foreground"};
+    color: var(--text);
     padding: 2px 0;
     marks,
     mark,
@@ -424,21 +451,21 @@ window.SidePanel {
       opacity: 0;
     }
     trough {
-      min-height: 22px;
+      min-height: $slider-height;
       margin: 0;
       padding: 0;
       border: none;
-      border-radius: 11px;
+      border-radius: calc($slider-height / 2);
       background: transparent;
       box-shadow: none;
     }
     highlight {
       min-width: 0;
-      min-height: 22px;
+      min-height: $slider-height;
       margin: 0;
       padding: 0;
       border: none;
-      border-radius: 11px;
+      border-radius: calc($slider-height / 2);
       background: transparent;
       box-shadow: none;
     }
@@ -452,7 +479,7 @@ window.SidePanel {
       background: transparent;
     }
     &:focus-visible trough {
-      outline: 2px solid #{"@accent"};
+      outline: 2px solid var(--pastel);
       outline-offset: 3px;
     }
   }
@@ -461,11 +488,7 @@ window.SidePanel {
     padding: 8px;
   }
   .audio-card:not(.muted-audio) .mute-button:not(:disabled) {
-    color: #{"@accent"};
-    background: #{"alpha(@accent, 0.2)"};
-    &:hover {
-      background: #{"alpha(@accent, 0.28)"};
-    }
+    @include control-on;
   }
   .volume-value {
     font-size: 14px;
@@ -473,16 +496,16 @@ window.SidePanel {
     font-feature-settings: "tnum";
   }
   .muted-audio .volume-value {
-    color: #{"alpha(@foreground, 0.6)"};
+    color: var(--text-muted);
   }
   .output-group {
     // The open fill reaches past the rows, so opening the list moves nothing in them.
-    margin: -4px -8px;
-    padding: 4px 8px;
-    border-radius: 14px;
+    margin: -4px 0;
+    padding: 4px 10px 4px 6px;
+    border-radius: $section-radius;
     transition: background-color 170ms ease;
     &.open {
-      background: #{"alpha(@foreground, 0.05)"};
+      background: var(--section);
     }
   }
   button.output-selector {
@@ -492,17 +515,17 @@ window.SidePanel {
     border-radius: 8px;
     background: transparent;
     &:hover {
-      background: #{"alpha(@foreground, 0.08)"};
+      background: var(--button);
     }
   }
   button.output-option {
     padding: 0;
     background: transparent;
     font-size: 14px;
-    color: #{"alpha(@foreground, 0.8)"};
+    color: color-mix(in srgb, var(--text) 84%, var(--surface));
     &:hover {
-      background: #{"alpha(@foreground, 0.08)"};
-      color: #{"@foreground"};
+      background: var(--button);
+      color: var(--text);
     }
     image {
       // As large as the mute button, so the icons and the names line up with the current output.
@@ -512,15 +535,15 @@ window.SidePanel {
   }
 
   .volume-paint {
-    color: #{"@accent"};
+    color: var(--pastel);
 
     &.volume-paint-boost {
-      color: #{"mix(@accent, @urgent, 0.6)"};
+      color: color-mix(in srgb, var(--pastel), #{"@urgent"} 60%);
     }
   }
 
   .volume-slider {
-    color: #{"@foreground"};
+    color: var(--text);
     padding: 2px 0;
     marks,
     mark,
@@ -534,21 +557,21 @@ window.SidePanel {
       opacity: 0;
     }
     trough {
-      min-height: 22px;
+      min-height: $slider-height;
       margin: 0;
       padding: 0;
       border: none;
-      border-radius: 11px;
+      border-radius: calc($slider-height / 2);
       background: transparent;
       box-shadow: none;
     }
     highlight {
       min-width: 0;
-      min-height: 22px;
+      min-height: $slider-height;
       margin: 0;
       padding: 0;
       border: none;
-      border-radius: 11px;
+      border-radius: calc($slider-height / 2);
       background: transparent;
       box-shadow: none;
     }
@@ -562,31 +585,33 @@ window.SidePanel {
       background: transparent;
     }
     &:focus-visible trough {
-      outline: 2px solid #{"@accent"};
+      outline: 2px solid var(--pastel);
       outline-offset: 3px;
     }
   }
 
   .tile {
     padding: 11px 10px;
-    border-radius: 12px;
+    border-radius: $section-radius;
+    background: var(--section);
+    &:hover {
+      background: var(--button);
+    }
 
     .tile-state {
       font-size: 12px;
       font-feature-settings: "tnum";
-      color: #{"alpha(@foreground, 0.6)"};
+      color: var(--text-muted);
     }
     .tile-name {
       font-size: 12.5px;
       font-weight: 600;
     }
     &.active {
-      background: #{"alpha(@accent, 0.2)"};
+      background: var(--pastel);
+      color: var(--on-pastel);
       &:hover {
-        background: #{"alpha(@accent, 0.28)"};
-      }
-      image {
-        color: #{"@accent"};
+        background: color-mix(in srgb, var(--pastel), #ffffff 18%);
       }
       .tile-state {
         color: inherit;
@@ -594,19 +619,19 @@ window.SidePanel {
     }
   }
   .power-bar {
-    border-radius: 12px;
-    background: #{"alpha(@foreground, 0.06)"};
+    border-radius: $section-radius;
+    background: var(--section);
 
     .power-action {
       padding: 10px 4px;
-      border-radius: 12px;
+      border-radius: $section-radius;
       background: transparent;
       font-size: 11px;
       &:hover {
-        background: #{"alpha(@foreground, 0.1)"};
+        background: var(--button);
       }
       &:active {
-        background: #{"alpha(@accent, 0.18)"};
+        background: var(--selected);
       }
     }
     .power-confirmation {
@@ -617,9 +642,9 @@ window.SidePanel {
     }
   }
   .shutdown-editor {
-    padding: 10px 12px 12px;
-    border-radius: 12px;
-    background: #{"alpha(@foreground, 0.05)"};
+    padding: 12px;
+    border-radius: $section-radius;
+    background: var(--section);
 
     // The values read as text until the pointer or the keyboard reaches them.
     entry {
@@ -629,15 +654,15 @@ window.SidePanel {
       border-radius: 8px;
       background: transparent;
       outline: none;
-      caret-color: #{"@accent"};
+      caret-color: var(--pastel);
       font-feature-settings: "tnum";
       transition: background-color 120ms ease;
 
       &:hover {
-        background: #{"alpha(@foreground, 0.08)"};
+        background: var(--button);
       }
       &:focus-within {
-        background: #{"alpha(@foreground, 0.1)"};
+        background: var(--button-hover);
       }
       selection {
         color: inherit;
@@ -652,33 +677,36 @@ window.SidePanel {
     }
     .shutdown-remaining {
       font-size: 13px;
-      color: #{"alpha(@foreground, 0.75)"};
+      color: color-mix(in srgb, var(--text) 84%, var(--surface));
     }
     .shutdown-duration {
       padding: 1px 6px;
       font-size: 13px;
     }
     .shift-button {
-      min-width: 44px;
+      min-width: 36px;
       min-height: 26px;
+      border-radius: 14px;
     }
     .choice {
-      padding: 6px 2px;
-      border-radius: 8px;
+      padding: 7px 2px;
+      border-radius: 10px;
       font-size: 12px;
     }
     .choice.selected,
     .shutdown-date.selected {
-      background: #{"alpha(@accent, 0.28)"};
+      background: var(--selected);
+      color: var(--on-selected);
       font-weight: 600;
       &:hover {
-        background: #{"alpha(@accent, 0.36)"};
+        background: var(--selected-hover);
       }
     }
     // Sits in the row of day buttons and looks like one of them.
     .shutdown-date {
-      padding: 6px 2px;
-      background: #{"alpha(@foreground, 0.06)"};
+      padding: 7px 2px;
+      border-radius: 10px;
+      background: var(--button);
       font-size: 12px;
       text > placeholder {
         color: inherit;

@@ -12,8 +12,7 @@ import {
   stepTemperature,
   temperaturePosition,
 } from "../services/mired-temperature"
-
-type Color = [number, number, number, number]
+import { color, faded, mix, trackColor, trackHeight } from "./slider-track"
 
 const neutralPosition = temperaturePosition(neutralTemperature)
 const keyboardSteps = new Map<Gtk.ScrollType, number>([
@@ -30,15 +29,6 @@ const keyboardSteps = new Map<Gtk.ScrollType, number>([
   [Gtk.ScrollType.PAGE_LEFT, -500],
   [Gtk.ScrollType.PAGE_DOWN, -500],
 ])
-
-function color(widget: Gtk.Widget): Color {
-  const value = widget.get_color()
-  return [value.red, value.green, value.blue, value.alpha]
-}
-
-function mix(a: Color, b: Color, amount: number): Color {
-  return a.map((value, index) => value + (b[index] - value) * amount) as Color
-}
 
 function capsule(cr: Cairo.Context, x: number, y: number, width: number, height: number) {
   const radius = Math.min(width, height) / 2
@@ -101,7 +91,6 @@ export default function MiredSlider({
   let tick: number | undefined
   const pointer = createSliderPointer()
 
-  const trackHeight = 22
   const positionCenterX = (startX: number, span: number, position: number) =>
     span <= trackHeight
       ? startX + span / 2
@@ -112,11 +101,10 @@ export default function MiredSlider({
     if (bounds.width <= 0) return
     const y = (height - trackHeight) / 2
     const foreground = color(scale)
-    const track: Color = [foreground[0], foreground[1], foreground[2], foreground[3] * 0.08]
-    const dimmed: Color = [foreground[0], foreground[1], foreground[2], foreground[3] * 0.3]
+    const accent = color(widget)
 
     capsule(cr, bounds.x, y, bounds.width, trackHeight)
-    cr.setSourceRGBA(...track)
+    cr.setSourceRGBA(...trackColor(accent, foreground))
     cr.fill()
 
     const position = Math.max(0, Math.min(1, scale.get_value()))
@@ -133,14 +121,8 @@ export default function MiredSlider({
       Math.max(0, Math.min(1, Math.max(left - thumbX - thumbWidth, thumbX - right) / 6))
     const notchVisibility = visibility(notchCenter, notchCenter)
     if (notchVisibility > 0) {
-      const notch: Color = [
-        foreground[0],
-        foreground[1],
-        foreground[2],
-        foreground[3] * 0.26 * notchVisibility,
-      ]
-      capsule(cr, notchCenter - 1, y + 5, 2, trackHeight - 10)
-      cr.setSourceRGBA(...notch)
+      capsule(cr, notchCenter - 1, y + 8, 2, trackHeight - 16)
+      cr.setSourceRGBA(...faded(foreground, 0.3 * notchVisibility))
       cr.fill()
     }
 
@@ -150,19 +132,14 @@ export default function MiredSlider({
     ] as const) {
       const layout = widget.create_pango_layout(text)
       const [textWidth, textHeight] = layout.get_pixel_size()
-      const x = Math.round(bounds.x + 10 + end * (bounds.width - 20 - textWidth))
+      const x = Math.round(bounds.x + 12 + end * (bounds.width - 24 - textWidth))
       cr.moveTo(x, Math.round((height - textHeight) / 2))
-      cr.setSourceRGBA(
-        foreground[0],
-        foreground[1],
-        foreground[2],
-        foreground[3] * 0.5 * visibility(x, x + textWidth),
-      )
+      cr.setSourceRGBA(...faded(foreground, 0.62 * visibility(x, x + textWidth)))
       PangoCairo.show_layout(cr, layout)
     }
 
-    const baseFill = active.peek() ? color(widget) : dimmed
-    const fill = hover > 0 && active.peek() ? mix(baseFill, foreground, hover * 0.14) : baseFill
+    const baseFill = active.peek() ? accent : faded(foreground, 0.3)
+    const fill = hover > 0 && active.peek() ? mix(baseFill, foreground, hover * 0.3) : baseFill
 
     capsule(cr, thumbX, y, thumbWidth, trackHeight)
     cr.setSourceRGBA(...fill)

@@ -24,9 +24,8 @@ import type { PanelGeometry, PopupBounds } from "../notifications/NotificationPo
 
 // The space between the panel and the screen edge, the bar and the top of the screen.
 const gap = 8
-// The border width and corner radius of .panel-content.
-const border = 5
-const cornerRadius = 20
+// The corner radius of .panel-content.
+const cornerRadius = 24
 const maximumWidth = 400
 const sectionGap = 16
 
@@ -179,8 +178,8 @@ export function createSidePanel({
   function resize(change: Partial<typeof size>) {
     size = { ...size, ...change }
     window.set_default_size(
-      Math.round(size.width * size.scale.x) + border * 2,
-      Math.round(size.height * size.scale.y) + border * 2,
+      Math.round(size.width * size.scale.x),
+      Math.round(size.height * size.scale.y),
     )
   }
   height.setup(pages, (value) => {
@@ -299,13 +298,13 @@ export function createSidePanel({
     backdrop.gdkmonitor = output
     const screen = output.get_geometry()
     const bar = app.get_window(`bar-${output.connector}`)?.get_height() ?? 0
-    maximumHeight = screen.height - bar - gap * 2 - border * 2
+    maximumHeight = screen.height - bar - gap * 2
     width = Math.min(maximumWidth, screen.width - gap * 2)
-    height.setBounds(width - border * 2, maximumHeight)
+    height.setBounds(width, maximumHeight)
     weatherPage.widget.height_request = maximumHeight
     // Until something changes the height, it is the natural one.
     size.height = 0
-    entrance.prepare(width - border * 2, targetPage)
+    entrance.prepare(width, targetPage)
     content.can_target = true
     window.keymode = Astal.Keymode.EXCLUSIVE
     setMonitor(output)
