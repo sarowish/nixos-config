@@ -27,7 +27,7 @@ import {
   weatherSceneKind,
   windDirection,
 } from "../services/weather-state.ts"
-import { lightningPulse, rainTiltDegrees } from "../side-panel/weather-scene-math.ts"
+import { lightningPulse } from "../side-panel/weather-scene-math.ts"
 
 function response() {
   return {
@@ -617,11 +617,7 @@ test("bar weather cues surface only actionable nowcast, air quality, daytime UV,
   )
 })
 
-test("weather scene aligns rain tilt with wind velocity and varies lightning strikes", () => {
-  assert.ok(rainTiltDegrees(46, 290) < rainTiltDegrees(76, 290))
-  assert.ok(Math.abs(rainTiltDegrees(100, 100) - 45) < 1e-6)
-  assert.equal(rainTiltDegrees(50, 0), 0)
-
+test("weather scene varies lightning strikes", () => {
   const quiet = lightningPulse(1)
   const primary = lightningPulse(3.68)
   const secondary = lightningPulse(3.96)

@@ -4,6 +4,7 @@ import GObject from "gi://GObject?version=2.0"
 import Gsk from "gi://Gsk?version=4.0"
 import { between } from "./easing"
 import { motionAllowed } from "./Motion"
+import { Precipitation } from "./precipitation-drawing"
 import { cloudX, skyHeight, skyInterval, skyOf, skyWidth, type SceneWeather, type Sky } from "./sky"
 import {
   drawAir,
@@ -17,11 +18,10 @@ import {
   widest,
   type TextLine,
 } from "./sky-drawing"
-import type { WeatherSceneKind } from "../services/weather-state"
 import { point, rect } from "./still"
-import { color, weatherColors, withAlpha } from "./weather-colors"
+import { color, withAlpha } from "./weather-colors"
 import type { SkyEntrance } from "./weather-transition"
-import { lightningPulse, rainTiltDegrees } from "./weather-scene-math"
+import { lightningPulse } from "./weather-scene-math"
 
 const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value))
 
@@ -84,8 +84,13 @@ export const arrived: SkyEntrance = { glow: 1, rise: 1, clouds: 1, rest: 1 }
 const TRANSITION_SECONDS = 0.22
 const FADE_LERP_SECONDS = 0.18
 
-/** What is shown: the weather itself, its sky, and the text that is on it. */
-type Shown = { weather: SceneWeather; sky: Sky; lines: TextLine[] }
+/** What is shown: the weather itself, its sky, what falls in it, and the text that is on it. */
+type Shown = {
+  weather: SceneWeather
+  sky: Sky
+  precipitation: Precipitation | null
+  lines: TextLine[]
+}
 
 const Scene = GObject.registerClass(
   class WeatherScene extends Gtk.Widget {
@@ -121,7 +126,12 @@ const Scene = GObject.registerClass(
     setWeather(weather: SceneWeather) {
       const sky = skyOf(weather)
       const before = this.shown
-      this.shown = sky && { weather, sky, lines: before?.lines ?? [] }
+      this.shown = sky && {
+        weather,
+        sky,
+        precipitation: sky.fall && new Precipitation(sky.fall, sky),
+        lines: before?.lines ?? [],
+      }
       if (
         this.motionAllowed &&
         this.get_mapped() &&
@@ -240,7 +250,7 @@ const Scene = GObject.registerClass(
       snapshot: Gtk.Snapshot,
       width: number,
       height: number,
-      { weather, sky, lines: shownLines }: Shown,
+      { weather, sky, precipitation, lines: shownLines }: Shown,
     ) {
       const fade = this.displayFade
       if (fade >= 1) return snapshot.append_color(rgba(sky.page), rect(0, 0, width, height))
@@ -250,17 +260,12 @@ const Scene = GObject.registerClass(
       snapshot.save()
       snapshot.translate(point(left, 0))
       drawAir(snapshot, sky, skyWidth, height, widest(lines))
-      this.drawContents(snapshot, sky, weather, lines)
+      this.drawContents(snapshot, { weather, sky, precipitation, lines })
       if (fade > 0) snapshot.append_color(rgba(sky.page, fade), rect(0, 0, skyWidth, height))
       snapshot.restore()
     }
 
-    private drawContents(
-      snapshot: Gtk.Snapshot,
-      sky: Sky,
-      weather: SceneWeather,
-      lines: TextLine[],
-    ) {
+    private drawContents(snapshot: Gtk.Snapshot, { weather, sky, precipitation, lines }: Shown) {
       const { glow, rise, clouds, rest } = this.entrance
       const { kind } = sky
       const right = widest(lines)
@@ -274,12 +279,18 @@ const Scene = GObject.registerClass(
 
       if (sky.covered > 0)
         snapshot.append_color(rgba(sky.sheet, sky.covered), rect(0, 0, skyWidth, skyHeight))
-      faded(snapshot, rest, () => {
-        if (kind === "rain" || kind === "storm")
-          this.drawRain(snapshot, skyWidth, skyHeight, weather, kind, this.seconds)
-        if (kind === "snow") this.drawSnow(snapshot, skyWidth, skyHeight, weather, this.seconds)
+      const places = this.cloudPlaces(sky)
+      // All of it is behind all clouds.
+      if (precipitation) {
+        precipitation.prepare(this)
+        faded(snapshot, rest, () => {
+          for (const { index, x, y } of places)
+            precipitation.draw(snapshot, index, x, y, this.seconds)
+        })
+      }
+      faded(snapshot, between(clouds, 0, 0.5), () => {
+        for (const { index, x, y } of places) drawCloud(snapshot, sky, index, x, y, lines)
       })
-      faded(snapshot, between(clouds, 0, 0.5), () => this.drawClouds(snapshot, sky, lines))
       faded(snapshot, rest, () => {
         if (kind === "storm" && this.tick !== undefined) this.drawLightning(snapshot)
         if (kind === "fog") this.drawFog(snapshot, skyWidth, skyHeight, weather.day, this.seconds)
@@ -287,18 +298,17 @@ const Scene = GObject.registerClass(
       faded(snapshot, sky.covered, () => drawVeil(snapshot, sky, skyWidth, lines))
     }
 
-    /** The clouds from the furthest to the nearest. */
-    private drawClouds(snapshot: Gtk.Snapshot, sky: Sky, lines: TextLine[]) {
-      const order = sky.clouds
-        .map((_cloud, index) => index)
-        .filter((index) => sky.clouds[index].shown)
-      for (const index of order.sort((a, b) => sky.clouds[a].depth - sky.clouds[b].depth)) {
-        const cloud = sky.clouds[index]
-        const travel = (1 - this.entrance.clouds) * cloudTravel * (0.5 + cloud.depth * 0.5)
-        const bob = Math.sin(this.seconds * 0.24 + index * 1.7) * 1.8
-        const x = cloudX(cloud, this.cloudSeconds) + travel
-        drawCloud(snapshot, sky, index, x, cloud.y + bob, lines)
-      }
+    /** Where the clouds are at the moment, from the furthest to the nearest. */
+    private cloudPlaces({ clouds }: Sky) {
+      return clouds
+        .map((cloud, index) => {
+          const travel = (1 - this.entrance.clouds) * cloudTravel * (0.5 + cloud.depth * 0.5)
+          const bob = Math.sin(this.seconds * 0.24 + index * 1.7) * 1.8
+          const x = cloudX(cloud, this.cloudSeconds) + travel
+          return { index, x, y: cloud.y + bob, depth: cloud.depth, shown: cloud.shown }
+        })
+        .filter(({ shown }) => shown > 0)
+        .sort((a, b) => a.depth - b.depth)
     }
 
     /** Sheet lightning lights up the front of the clouds. */
@@ -314,85 +324,6 @@ const Scene = GObject.registerClass(
       ])
       ellipticalGlow(snapshot, x, y, 175, 76, glow, intensity * 0.5)
       ellipticalGlow(snapshot, x - 44, y + 24, 96, 40, color("#e2e9ff"), intensity * 0.4)
-    }
-
-    private drawRain(
-      snapshot: Gtk.Snapshot,
-      width: number,
-      height: number,
-      weather: SceneWeather,
-      kind: WeatherSceneKind,
-      t: number,
-    ) {
-      const rate = Math.sqrt(Math.max(weather.intensity ?? 0.3, 0.1))
-      const count = Math.round(clamp(16 + rate * 30, 18, kind === "storm" ? 96 : 76))
-      const fill = color(weatherColors.rain)
-      const fall = 250 + rate * 40
-      const sway = 46 + Math.min(weather.wind ?? 12, 60) * 0.5
-      const tilt = rainTiltDegrees(sway, fall)
-
-      pushHorizontalHeroMask(snapshot, width, Math.min(height, 420), 0.12, 0.3, 0.7)
-      for (let i = 0; i < count; i++) {
-        const speed = fall + (i % 5) * 26
-        const y = ((i * 139 + t * speed) % (Math.min(height, 420) + 110)) - 60
-        const x = ((((i * 83 - t * sway) % (width + 80)) + width + 80) % (width + 80)) - 40
-        const alpha = (0.34 + (i % 4) * 0.11) * Math.exp(-Math.max(0, y - 220) / 95)
-        if (alpha < 0.01) continue
-        const length = 15 + rate * 3 + (i % 3) * 5
-        snapshot.save()
-        snapshot.translate(point(x, y))
-        snapshot.rotate(tilt)
-        snapshot.append_linear_gradient(
-          rect(-0.65, 0, 1.3, length),
-          point(0, 0),
-          point(0, length),
-          [
-            new Gsk.ColorStop({ offset: 0, color: withAlpha(fill, 0) }),
-            new Gsk.ColorStop({ offset: 0.45, color: withAlpha(fill, alpha) }),
-            new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, alpha * 0.25) }),
-          ],
-        )
-        snapshot.restore()
-      }
-      snapshot.pop()
-    }
-
-    private drawSnow(
-      snapshot: Gtk.Snapshot,
-      width: number,
-      height: number,
-      weather: SceneWeather,
-      t: number,
-    ) {
-      const rate = Math.sqrt(Math.max(weather.intensity ?? 0.3, 0.1))
-      const count = Math.round(clamp(30 + rate * 28, 32, 84))
-      const white = color("#ffffff")
-      const snowTint = color("#d9f0ff")
-      const drift = 5 + Math.min(weather.wind ?? 8, 40) * 0.2
-      const spanY = Math.min(height, 400) + 80
-
-      pushHorizontalHeroMask(snapshot, width, Math.min(height, 400), 0.22, 0.48, 0.72)
-      for (let i = 0; i < count; i++) {
-        const near = i % 3 === 0
-        const speed = (near ? 34 : 20) + (i % 5) * 4
-        const y = ((i * 97 + t * speed) % spanY) - 40
-        const sway = Math.sin(t * (near ? 0.9 : 0.55) + i * 1.7) * (near ? 14 : 8)
-        const x =
-          ((((i * 83 - t * (near ? drift * 1.4 : drift * 0.7) + sway) % (width + 60)) +
-            width +
-            60) %
-            (width + 60)) -
-          30
-        const alpha = (near ? 0.84 : 0.48) * Math.exp(-Math.max(0, y - 220) / 80)
-        if (alpha < 0.01) continue
-        const r = (near ? 2.25 + (i % 2) * 0.55 : 1.3 + (i % 2) * 0.35) * 1.4
-        snapshot.append_radial_gradient(rect(x - r, y - r, r * 2, r * 2), point(x, y), r, r, 0, 1, [
-          new Gsk.ColorStop({ offset: 0, color: withAlpha(white, alpha) }),
-          new Gsk.ColorStop({ offset: 0.55, color: withAlpha(snowTint, alpha * 0.78) }),
-          new Gsk.ColorStop({ offset: 1, color: withAlpha(snowTint, 0) }),
-        ])
-      }
-      snapshot.pop()
     }
 
     private drawFog(

@@ -1,5 +1,6 @@
 import { weatherSceneKind, type WeatherSceneKind } from "../services/weather-state"
 import { mix } from "./easing"
+import { fallOf, type Fall } from "./precipitation"
 
 /** The weather that a sky shows; everything but `code` and `day` may be unknown. */
 export type SceneWeather = {
@@ -78,6 +79,7 @@ export type Sky = {
   }
   stars: number
   clouds: Cloud[]
+  fall: Fall | null
 }
 
 const rgb = (hex: string) =>
@@ -385,6 +387,7 @@ export function skyOf(weather: SceneWeather): Sky | null {
     clouds: fair
       ? fairClouds(fairRows(kind, (weather.cloudCover ?? (kind === "clear" ? 0 : 50)) / 100))
       : coveredClouds(hasRain(kind) ? rainPlaces : overcastPlaces, covered),
+    fall: hasRain(kind) ? fallOf(kind, weather) : null,
   }
 }
 

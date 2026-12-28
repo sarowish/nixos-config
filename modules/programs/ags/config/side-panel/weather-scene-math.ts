@@ -1,13 +1,4 @@
 /**
- * Rain streak rotation in degrees matching the actual velocity vector: falling downward by `fall`
- * while drifting leftward by `sway`.
- */
-export function rainTiltDegrees(sway: number, fall: number) {
-  if (fall <= 0) return 0
-  return (Math.atan2(sway, fall) * 180) / Math.PI
-}
-
-/**
  * Double-pulse envelope for in-cloud sheet lightning, cycling every 11 seconds with a varying
  * strike index so flashes shift across the storm deck rather than repeating in one spot.
  */

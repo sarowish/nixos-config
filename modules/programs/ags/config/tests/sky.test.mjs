@@ -6,7 +6,9 @@ import { cloudOutlines } from "../side-panel/cloud-outlines.ts"
 const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) =>
     nextResolve(
-      ["./easing", "../services/weather-state"].includes(specifier) ? `${specifier}.ts` : specifier,
+      ["./easing", "./precipitation", "../services/weather-state"].includes(specifier)
+        ? `${specifier}.ts`
+        : specifier,
       context,
     ),
 })
@@ -113,6 +115,20 @@ test("the rising sun and moon stand out above the largest cloud", () => {
       const above = cloud.y - 62 * cloud.scale - (disc.y - radius)
       assert.ok(above >= radius * 0.9, `${JSON.stringify(time)}: ${above}`)
     }
+})
+
+test("more rain or snow falls in more drops, but never fewer than the weather code stands for", () => {
+  const per = (code, intensity) => sky({ code, intensity }).fall.per
+  for (const [light, heavy] of [
+    [61, 65],
+    [71, 75],
+  ]) {
+    assert.ok(per(light, 0.2) < per(light, 2))
+    assert.ok(per(light, 2) < per(light, 9))
+    // The hour that stands for a day can be dry.
+    assert.equal(per(heavy, 0), per(heavy, null))
+    assert.ok(per(heavy, 0) > 2 * per(light, 0))
+  }
 })
 
 test("a sky is only drawn as often as something in it moves", () => {

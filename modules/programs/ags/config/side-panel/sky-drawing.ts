@@ -24,7 +24,13 @@ export const rgba = ([red, green, blue]: Rgb, alpha = 1) =>
 
 const stop = (offset: number, color: Gdk.RGBA) => new Gsk.ColorStop({ offset, color })
 
-function disc(snapshot: Gtk.Snapshot, x: number, y: number, radius: number, color: Gdk.RGBA) {
+export function disc(
+  snapshot: Gtk.Snapshot,
+  x: number,
+  y: number,
+  radius: number,
+  color: Gdk.RGBA,
+) {
   const bounds = rect(x - radius, y - radius, radius * 2, radius * 2)
   snapshot.push_rounded_clip(new Gsk.RoundedRect().init_from_rect(bounds, radius))
   snapshot.append_color(color, bounds)

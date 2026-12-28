@@ -56,8 +56,8 @@ export function drawStill(snapshot: Gtk.Snapshot, still: Still | null, opacity =
   if (!still || opacity <= 0) return
   snapshot.save()
   snapshot.translate(point(x, y))
-  snapshot.push_opacity(opacity)
+  if (opacity < 1) snapshot.push_opacity(opacity)
   snapshot.append_texture(still.texture, still.bounds)
-  snapshot.pop()
+  if (opacity < 1) snapshot.pop()
   snapshot.restore()
 }
