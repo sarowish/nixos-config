@@ -20,12 +20,14 @@ import {
   type WeatherDay,
   type WeatherHour,
 } from "../services/weather-state"
-import WeatherScene, { type SceneWeather } from "./WeatherScene"
+import { cssColor, skyOf, type SceneWeather } from "./sky"
+import WeatherScene from "./WeatherScene"
 import { TrendCard } from "./WeatherTrend"
 import { dailyMetrics, hourlyMetrics, type TrendContext } from "./weather-trends"
 import { AirQualityCard, DetailTiles, NowcastCard, PollenCard, SkyCard } from "./WeatherCards"
 import { measurement, weatherTime, weatherUpdated } from "./weather-format"
 import { registerWeatherIcons } from "./weather-icons"
+import { point } from "./still"
 import { DayPage, HourPage } from "./WeatherDetails"
 
 /** A day or an hour opened from the forecast, by its time. */
@@ -469,6 +471,7 @@ export function createWeatherPage({
         day: hour.day,
         wind: hour.wind,
         cloudCover: hour.cloudCover,
+        chance: hour.chance,
         intensity: hour.precipitation,
         ...sky(dayOf(forecast, hour.time), hour.time * 1000),
       }
@@ -487,16 +490,21 @@ export function createWeatherPage({
         day: near?.day ?? true,
         wind: near?.wind ?? null,
         cloudCover: near?.cloudCover ?? null,
+        chance: day.chance,
         intensity: near?.precipitation ?? null,
         ...sky(day, midday * 1000),
       }
     }
     const time = now()
+    const chances = hours()
+      .slice(0, 3)
+      .flatMap((hour) => (hour.chance === null ? [] : [hour.chance]))
     return {
       code: forecast?.current.code ?? null,
       day: daylight(),
       wind: forecast?.current.wind ?? null,
       cloudCover: forecast?.current.cloudCover ?? null,
+      chance: chances.length ? Math.max(...chances) : null,
       intensity: hours()[0]?.precipitation ?? null,
       ...sky(today(), time),
     }
@@ -515,13 +523,42 @@ export function createWeatherPage({
     for (const [adjustment, id] of scrolled) adjustment.disconnect(id)
     pages.disconnect(switched)
   })
-  const scene = WeatherScene({ weather: sceneWeather, fade, active })
-  const overlay = new Gtk.Overlay({
-    css_classes: ["weather-page"],
-    child: scene,
-    hexpand: true,
-    vexpand: true,
+  /**
+   * Where the hero's lines of text are on the sky. They are measured where the page starts, so they
+   * don't depend on how far it is scrolled or on whether it is sliding in.
+   */
+  const textLines = () => {
+    const [page, pageHero] = pageScrolls[pages.visible_child_name ?? "overview"]
+    const [, view] = pages.compute_bounds(overlay)
+    const top = view.get_y() + page.vadjustment.value
+    return children(pageHero())
+      .filter((child): child is Gtk.Label => child instanceof Gtk.Label && child.get_mapped())
+      .flatMap((label) => {
+        const [x, y] = label.get_layout_offsets()
+        const [, text] = label.get_layout().get_pixel_extents()
+        const [placed, start] = label.compute_point(page, point(x, y))
+        const from = top + start.y
+        return placed && text
+          ? [{ top: from, bottom: from + text.height, right: start.x + text.width }]
+          : []
+      })
+  }
+  const scene = WeatherScene({ weather: sceneWeather, fade, active, textLines })
+  // The page takes the colour of its sky, and keeps that of the panel until there is one.
+  const colors = sceneWeather((value) => {
+    const sky = skyOf(value)
+    return sky && `--page: ${cssColor(sky.page)}; --section: ${cssColor(sky.section)};`
   })
+  const overlay = (
+    <overlay
+      class={colors((value) => (value ? "weather-page sky" : "weather-page"))}
+      css={colors((value) => value ?? "")}
+      hexpand
+      vexpand
+    >
+      {scene}
+    </overlay>
+  ) as Gtk.Overlay
   overlay.add_overlay(content)
   overlay.set_measure_overlay(content, true)
   createEffect(() => {

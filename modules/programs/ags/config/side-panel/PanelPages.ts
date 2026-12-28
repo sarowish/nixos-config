@@ -24,12 +24,9 @@ export type PanelPage = "controls" | "weather"
 
 // The colour fades out over this distance while it runs along the weather row.
 const spreadEdge = 140
-// How deep the sky reaches when the panel is fully open, and how much of that is solid before it
-// fades out: at first about half, so that the row's colour ends with the row, and at the end
-// enough to cover the whole scene.
-const openDepth = 640
+// How much of the sky is solid while it is only behind the weather row. The rest fades out, so that
+// the row's colour ends with the row.
 const rowSolid = 0.55
-const openSolid = 0.7
 
 /** A temperature label, held by the start of its baseline while it changes size. */
 type Temperature = { still: Still; x: number; baseline: number; size: number }
@@ -187,7 +184,6 @@ export const PanelPages = GObject.registerClass(
 
     private endArrival() {
       if (!this.arrival) return
-      this.arrival.page?.release?.()
       this.arrival = null
       this.queue_draw()
     }
@@ -219,7 +215,6 @@ export const PanelPages = GObject.registerClass(
       const changing = this.change !== null
       this.change = null
       this.parts = null
-      this.weather.scene.releaseClouds()
       shown.set_child_visible(true)
       const root = this.get_root()
       const focus = root?.get_focus()
@@ -246,7 +241,6 @@ export const PanelPages = GObject.registerClass(
       const visible = view.intersection(page)[1] ?? rect(0, 0, 0, 0)
       drawnAgain(controls)
       drawnAgain(weather.widget)
-      weather.scene.holdClouds()
 
       const large = temperatureOf(weather.temperature, this, visible)
       const small = temperatureOf(summary.temperature, controls, controlsArea)
@@ -350,8 +344,8 @@ export const PanelPages = GObject.registerClass(
       drawStill(snapshot, parts.controls, frame.controls, 0, height - parts.controlsHeight)
 
       if (frame.sky > 0) {
-        const depth = mix(parts.rowDepth, openDepth, frame.growth)
-        const solid = mix(rowSolid, openSolid, frame.growth)
+        const depth = mix(parts.rowDepth, this.weather.widget.get_height(), frame.growth)
+        const solid = mix(rowSolid, 1, frame.growth)
         const spreading = frame.spread < 1
         snapshot.push_opacity(frame.sky)
         pushFade(snapshot, width, depth, point(0, depth), solid)

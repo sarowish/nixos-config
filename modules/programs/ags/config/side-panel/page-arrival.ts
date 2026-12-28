@@ -6,7 +6,6 @@ import type { WeatherView } from "./WeatherPage"
 /** Draws the parts of a page while the panel opens. */
 export type PageArrival = {
   draw: (snapshot: Gtk.Snapshot, frame: PageFrame) => void
-  release?: () => void
 }
 
 type DrawChild = (child: Gtk.Widget, snapshot: Gtk.Snapshot) => void
@@ -50,7 +49,6 @@ export function weatherArrival(
   const [, view] = weather.scroll.compute_bounds(pages)
   const visible = view.intersection(page)[1] ?? rect(0, 0, 0, 0)
   drawChild(weather.widget, new Gtk.Snapshot())
-  weather.scene.holdClouds()
   const stills = (widgets: Gtk.Widget[], area: typeof page) =>
     widgets.map((widget) => widgetStill(widget, pages, area))
   const texts = [
@@ -67,6 +65,5 @@ export function weatherArrival(
         drawStill(snapshot, card, shown, 0, (1 - shown) * partRise)
       })
     },
-    release: () => weather.scene.releaseClouds(),
   }
 }

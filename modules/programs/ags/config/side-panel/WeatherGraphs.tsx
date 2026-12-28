@@ -94,7 +94,7 @@ export function WindCompass({ direction }: { direction: Accessor<number | null> 
         cr.lineTo(cx + Math.sin(angle) * 20, cy - Math.cos(angle) * 20)
         cr.stroke()
       }
-      ink(cr, fg, 0.55)
+      ink(cr, fg, 0.75)
       label(cr, widget, "N", cx, 0, 0.5)
       if (degrees === null) return
       // The arrow points downwind: wind from the north blows towards the south.
@@ -326,7 +326,7 @@ export function SkyPath({
  * Adds the moon's lit part, centred on the origin, to a new path. In the southern hemisphere the
  * waxing moon is lit from the left.
  */
-export function litMoon(cr: Cairo.Context, radius: number, phase: number, south: boolean) {
+function litMoon(cr: Cairo.Context, radius: number, phase: number, south: boolean) {
   cr.save()
   if (moonPhase(phase).waxing === south) cr.scale(-1, 1)
   // Lit limb on the right, closed by the terminator: an ellipse whose width follows the phase.
@@ -399,7 +399,7 @@ export function NowcastBars({
         capsule(cr, start(item) + step * 0.18, base - barHeight, step * 0.64, barHeight + 3)
         cr.fill()
       })
-      ink(cr, fg, 0.55)
+      ink(cr, fg, 0.75)
       const marks = [
         [0, "Now"],
         [0.5, "+1 h"],

@@ -199,7 +199,7 @@ const TrendChart = GObject.registerClass(
       const y = (value: number) =>
         plotBottom - ((value - domain[0]) / span) * (plotBottom - plotTop)
       if (!columns.length) {
-        this.text(snapshot, "Forecast unavailable", width / 2, height / 2 - 8, withAlpha(fg, 0.6))
+        this.text(snapshot, "Forecast unavailable", width / 2, height / 2 - 8, withAlpha(fg, 0.75))
         return
       }
       if (this.selected >= 0 && this.selected < columns.length) {
@@ -222,12 +222,12 @@ const TrendChart = GObject.registerClass(
           item.heading,
           center(index),
           6,
-          withAlpha(fg, item.boundary || index === this.selected ? 1 : 0.72),
+          withAlpha(fg, item.boundary || index === this.selected ? 1 : 0.8),
           12,
           item.boundary ? Pango.Weight.SEMIBOLD : Pango.Weight.NORMAL,
         )
         if (item.subheading)
-          this.text(snapshot, item.subheading, center(index), 24, withAlpha(fg, 0.5), 11)
+          this.text(snapshot, item.subheading, center(index), 24, withAlpha(fg, 0.75), 11)
         if (item.icon)
           this.icon(
             snapshot,
@@ -371,7 +371,7 @@ const TrendChart = GObject.registerClass(
             item.footer.text,
             center(index),
             footer,
-            item.footer.color ? color(item.footer.color) : withAlpha(fg, 0.6),
+            item.footer.color ? color(item.footer.color) : withAlpha(fg, 0.75),
             11,
           )
       })

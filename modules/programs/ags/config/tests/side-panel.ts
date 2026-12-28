@@ -7,7 +7,6 @@ import Wp from "gi://AstalWp?version=0.1"
 import GLib from "gi://GLib?version=2.0"
 import { timeout } from "ags/time"
 import { createSidePanel } from "../side-panel/SidePanel"
-import type WeatherScene from "../side-panel/WeatherScene"
 import { createVolumeOsd } from "../services/volume-osd"
 import type { createPower, PowerAction } from "../services/power"
 import type { createWeather } from "../services/weather"
@@ -46,19 +45,6 @@ function widgetFrame(widget: Gtk.Widget, window: Gtk.Window) {
   check(node, "The widget produced no visible content")
   const texture = window.get_renderer()!.render_texture(node!, widget.compute_bounds(widget)[1])
   return texturePixels(texture)
-}
-
-/** How much two frames differ, with the second one moved to the left. */
-function difference(
-  a: ReturnType<typeof widgetFrame>,
-  b: ReturnType<typeof widgetFrame>,
-  shift = 0,
-) {
-  let sum = 0
-  for (let y = 0; y < a.height; y++)
-    for (let x = 0; x < (a.width - shift) * a.channels; x++)
-      sum += Math.abs(a.pixels[y * a.stride + x] - b.pixels[y * b.stride + x + shift * b.channels])
-  return sum
 }
 
 function paintedHeight(frame: ReturnType<typeof widgetFrame>) {
@@ -861,27 +847,28 @@ app.start({
       weatherScroll.vadjustment.value = 0
       await wait(40)
       const scene = all.find((widget) => widget.has_css_class("weather-scene"))!
-      const sceneFrame = widgetFrame(scene, window)
-      const topAlpha =
-        sceneFrame.pixels[
-          20 * sceneFrame.stride + Math.floor(sceneFrame.width / 2) * sceneFrame.channels + 3
-        ]
-      check(
-        topAlpha > 0 && topAlpha < 250,
-        `The weather sky wash should stay translucent over the frosted panel: alpha=${topAlpha}`,
-      )
-      if (sceneFrame.height > 460) {
-        const bottomAlpha =
-          sceneFrame.pixels[
-            (sceneFrame.height - 20) * sceneFrame.stride +
-              Math.floor(sceneFrame.width / 2) * sceneFrame.channels +
-              3
-          ]
-        check(
-          bottomAlpha === 0,
-          `The weather scene must fade to transparent below the hero to preserve blur: alpha=${bottomAlpha}`,
-        )
+      const checkPageColour = (sky: string) => {
+        const frame = widgetFrame(scene, window)
+        const pixel = (x: number, y: number) => {
+          const start = y * frame.stride + x * frame.channels
+          return [...frame.pixels.slice(start, start + 4)].join()
+        }
+        const bottom = pixel(200, frame.height - 20)
+        check(bottom.endsWith(",255"), `The weather page must be opaque: ${bottom}`)
+        // The light around a low sun reaches this far down.
+        const end = 450
+        for (const x of [10, 200, 390])
+          check(
+            pixel(x, end) === bottom,
+            `The ${sky} sky must end in the page's colour: ${pixel(x, end)} and ${bottom}`,
+          )
       }
+      checkPageColour("clear")
+      setForecast({ ...forecast, current: { ...forecast.current, code: 3, cloudCover: 100 } })
+      await wait(500)
+      checkPageColour("overcast")
+      setForecast(forecast)
+      await wait(300)
       const paintable = new Gtk.WidgetPaintable({ widget: scene })
       let animationFrames = 0
       const framesChanged = paintable.connect("invalidate-contents", () => animationFrames++)
@@ -902,26 +889,6 @@ app.start({
           "Disabling animations should stop weather animation updates",
         )
         settings.gtk_enable_animations = true
-        // The page's animations move pictures of the clouds, and the scene takes over at the end.
-        setForecast({ ...forecast, current: { ...forecast.current, code: 3, cloudCover: 100 } })
-        await wait(500)
-        const clouds = scene as ReturnType<typeof WeatherScene>
-        clouds.holdClouds()
-        clouds.queue_draw()
-        await wait(1500)
-        const held = widgetFrame(scene, window)
-        clouds.releaseClouds()
-        clouds.queue_draw()
-        await wait(50)
-        const released = widgetFrame(scene, window)
-        const jump = difference(held, released)
-        const twoPixels = difference(released, released, 2)
-        check(
-          jump < twoPixels,
-          `The clouds must go on from where they were held: ${jump}/${twoPixels}`,
-        )
-        setForecast(forecast)
-        await wait(300)
       }
       back.emit("clicked")
       await wait(500)
