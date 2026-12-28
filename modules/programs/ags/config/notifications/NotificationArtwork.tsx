@@ -49,20 +49,25 @@ export function appIcon(entry: Accessor<NotificationEntry>) {
   )
 }
 
-export function AppIcon({
-  entry,
-  size = 24,
-}: {
-  entry: Accessor<NotificationEntry>
-  size?: number
-}) {
+/** The app's icon on a tile, for the history. There is no tile for an app without an icon. */
+export function AppIcon({ entry }: { entry: Accessor<NotificationEntry> }) {
   const icon = appIcon(entry)
-  const image = new Gtk.Image({ pixel_size: size })
-  createEffect(() => {
-    image.gicon = icon()
-    image.visible = icon() !== null
-  })
-  return image
+  return (
+    <box
+      class="notification-group-icon"
+      hexpand={false}
+      valign={Gtk.Align.START}
+      visible={icon((value) => value !== null)}
+    >
+      <Gtk.Image
+        gicon={icon((value) => value!)}
+        pixelSize={24}
+        hexpand
+        halign={Gtk.Align.CENTER}
+        valign={Gtk.Align.CENTER}
+      />
+    </box>
+  ) as Gtk.Widget
 }
 
 /** The picture that comes with a notification, or null. `size` is the length of its longer side. */

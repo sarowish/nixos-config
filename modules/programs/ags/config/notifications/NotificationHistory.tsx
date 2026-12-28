@@ -75,60 +75,62 @@ function HistoryGroup({
   ) as Gtk.Button
   const clear = () => notifications.clear(groupKey)
   return (
-    <box class="notification-group" orientation={Gtk.Orientation.VERTICAL} spacing={8}>
-      <box class="notification-group-header" spacing={8}>
-        <AppIcon entry={latest} size={16} />
-        <label
-          class="notification-app-name"
-          label={latest((value) => value.app)}
-          tooltipText={latest((value) => value.app)}
-          ellipsize={Pango.EllipsizeMode.END}
-          xalign={0}
-          hexpand
-        />
-        <button class="notification-clear" label="Clear" visible={several} onClicked={clear} />
-        <button
-          class="close-button"
-          tooltipText="Dismiss notification"
-          visible={several((value) => !value)}
-          onClicked={clear}
-        >
-          <image iconName="window-close-symbolic" pixelSize={12} />
-        </button>
-      </box>
-      <box class="notification-messages" orientation={Gtk.Orientation.VERTICAL}>
-        <This this={messages}>
-          <For each={shown}>
-            {(id) => {
-              let last = entries.peek().find((entry) => entry.id === id)!
-              const entry = createComputed(
-                () => (last = entries().find((entry) => entry.id === id) ?? last),
-              )
-              const card = (
-                <NotificationCard
-                  entry={entry}
-                  notifications={notifications}
-                  dismissible={several}
-                  onChanged={onChanged}
-                />
-              ) as Gtk.Widget
-              return createRoomRow(card, {
-                gap,
-                present: createMemo(() => visible().includes(id)),
-                arriving: messages.get_mapped(),
-                onSettled: (present) => {
-                  if (!present) remove(id)
-                  onChanged()
-                },
-              })
-            }}
-          </For>
-        </This>
-        {createRoomRow(expand, {
-          gap,
-          present: createMemo(() => hidden() > 0),
-          onSettled: onChanged,
-        })}
+    <box class="notification-group" spacing={10}>
+      <AppIcon entry={latest} />
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={4} hexpand>
+        <box class="notification-group-header" spacing={8}>
+          <label
+            class="notification-app-name"
+            label={latest((value) => value.app)}
+            tooltipText={latest((value) => value.app)}
+            ellipsize={Pango.EllipsizeMode.END}
+            xalign={0}
+            hexpand
+          />
+          <button class="notification-clear" label="Clear" visible={several} onClicked={clear} />
+          <button
+            class="close-button"
+            tooltipText="Dismiss notification"
+            visible={several((value) => !value)}
+            onClicked={clear}
+          >
+            <image iconName="window-close-symbolic" pixelSize={12} />
+          </button>
+        </box>
+        <box class="notification-messages" orientation={Gtk.Orientation.VERTICAL}>
+          <This this={messages}>
+            <For each={shown}>
+              {(id) => {
+                let last = entries.peek().find((entry) => entry.id === id)!
+                const entry = createComputed(
+                  () => (last = entries().find((entry) => entry.id === id) ?? last),
+                )
+                const card = (
+                  <NotificationCard
+                    entry={entry}
+                    notifications={notifications}
+                    dismissible={several}
+                    onChanged={onChanged}
+                  />
+                ) as Gtk.Widget
+                return createRoomRow(card, {
+                  gap,
+                  present: createMemo(() => visible().includes(id)),
+                  arriving: messages.get_mapped(),
+                  onSettled: (present) => {
+                    if (!present) remove(id)
+                    onChanged()
+                  },
+                })
+              }}
+            </For>
+          </This>
+          {createRoomRow(expand, {
+            gap,
+            present: createMemo(() => hidden() > 0),
+            onSettled: onChanged,
+          })}
+        </box>
       </box>
     </box>
   )

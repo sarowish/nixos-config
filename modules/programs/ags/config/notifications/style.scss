@@ -192,9 +192,16 @@ window.SidePanel {
     padding: 0 10px;
   }
   .notification-group {
-    padding: 10px 12px;
+    padding: 10px;
     border-radius: 14px;
     background: var(--section);
+  }
+  .notification-group-icon {
+    min-width: 42px;
+    min-height: 42px;
+    border-radius: 12px;
+    color: var(--pastel);
+    background: var(--button);
   }
   .NotificationCard {
     color: var(--text);
@@ -203,6 +210,10 @@ window.SidePanel {
   .notification-messages {
     // Every row includes the gap below it, which the last one doesn't need.
     margin-bottom: -8px;
+  }
+  // Without a tile in front, the text still stays clear of the corners.
+  .notification-group > box:last-child {
+    margin: 0 2px;
   }
   .notification-group-header {
     min-height: 18px;
@@ -311,6 +322,16 @@ window.SidePanel {
   .NotificationCard:hover .notification-dismiss,
   .NotificationCard:focus-within .notification-dismiss {
     opacity: 1;
+  }
+  .notification-action {
+    padding: 5px 14px;
+    border-radius: 15px;
+    font-size: 12.5px;
+    font-weight: 500;
+    background: var(--button);
+    &:hover {
+      background: var(--button-hover);
+    }
   }
   .NotificationCard .notification-expand {
     padding: 0;

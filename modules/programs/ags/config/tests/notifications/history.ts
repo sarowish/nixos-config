@@ -103,6 +103,16 @@ export async function historyControls({ service, historyWindow }: NotificationFi
       !historyExpand.get_mapped() && !historyActions.get_mapped(),
       "Short replacements without actions must remove the history footer controls",
     )
+    const tile = widgets(historyWindow).find((widget) =>
+      widget.has_css_class("notification-group-icon"),
+    )!
+    check(
+      tile.get_mapped() && tile.get_width() === tile.get_height(),
+      `An app's icon must sit on a square tile: ${tile.get_width()}x${tile.get_height()}`,
+    )
+    await notify("History controls", historyId, 0, {}, [], "Without an icon", "")
+    await wait(250)
+    check(!tile.get_mapped(), "An app without an icon must not leave an empty tile")
     await notify(
       "History controls",
       historyId,
