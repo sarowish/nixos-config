@@ -4,20 +4,20 @@ import GObject from "gi://GObject?version=2.0"
 import { between, mix } from "./easing"
 import { Lightning } from "./lightning-drawing"
 import { drawMist } from "./mist"
-import { motionAllowed } from "./Motion"
+import { Motion, motionAllowed } from "./Motion"
+import type { Fall } from "./precipitation"
 import { Precipitation } from "./precipitation-drawing"
 import { drawRowDetails, drawRowMist } from "./row-drawing"
 import { carried, rowSky, type RowSky, type Spot } from "./row-sky"
+import { mixed, skyHeight, skyInterval, skyOf, skyWidth, type SceneWeather, type Sky } from "./sky"
 import {
-  cloudX,
-  mixed,
-  skyHeight,
-  skyInterval,
-  skyOf,
-  skyWidth,
-  type SceneWeather,
-  type Sky,
-} from "./sky"
+  drifted,
+  placesOf,
+  skyBetween,
+  skyChangeMs,
+  type CloudPlace,
+  type SkyMoment,
+} from "./sky-change"
 import {
   drawAir,
   drawBottom,
@@ -34,21 +34,6 @@ import {
 import { point, rect } from "./still"
 import type { SkyEntrance } from "./weather-transition"
 
-/** Whether a sky looks so different that it has to fade into the new one. */
-function significantChange(from: Sky, to: Sky) {
-  const moved = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-    Math.hypot(a.x - b.x, a.y - b.y) > 4
-  return (
-    from.kind !== to.kind ||
-    from.page.some((channel, index) => Math.abs(channel - to.page[index]) > 6) ||
-    from.sun.shown !== to.sun.shown ||
-    from.moon.shown !== to.moon.shown ||
-    moved(from.sun, to.sun) ||
-    moved(from.moon, to.moon) ||
-    from.clouds.some((cloud, index) => cloud.shown !== to.clouds[index].shown)
-  )
-}
-
 // The clouds start this far from their places when the sky opens, the nearest the furthest. While the
 // weather row turns into the sky, they start closer.
 const cloudTravel = { opening: [55, 110], row: [36, 70] }
@@ -58,15 +43,25 @@ const riseHeight = 60
 /** The sky once everything in it is there. */
 const arrived: SkyEntrance = { rise: 1, clouds: 1, rest: 1, row: null }
 
-const TRANSITION_SECONDS = 0.22
 const FADE_LERP_SECONDS = 0.18
 
-/** What is shown: the weather itself, its sky, what falls in it, and the text that is on it. */
+/** What is shown: the weather itself, its sky, and what falls in it. */
 type Shown = {
   weather: SceneWeather
   sky: Sky
   precipitation: Precipitation | null
-  lines: TextLine[]
+}
+
+type Moment = SkyMoment<Precipitation>
+
+const sameValues = <Values extends object>(one: Values, other: Values) =>
+  Object.entries(one).every(([key, value]) => other[key as keyof Values] === value)
+
+/** Rain that stays the same keeps falling where it is. */
+function fallingAs(fall: Fall, sky: Sky, before: Shown | null) {
+  const last = before?.sky.fall
+  const kept = last && sameValues(fall, last) ? before.precipitation : null
+  return kept ?? new Precipitation(fall, sky)
 }
 
 type Point = { x: number; y: number }
@@ -99,10 +94,17 @@ function growingDiscs({ sun, moon }: Sky, { picture, origin, growth }: GrowingRo
 const Scene = GObject.registerClass(
   class WeatherScene extends Gtk.Widget {
     private shown: Shown | null = null
-    private previous: Shown | null = null
-    private transition = 1
+    /** While the weather changes: what was there when it started, and how far it is. */
+    private change: { from: Moment; cloudSeconds: number; ms: number } | null = null
+    private changing = new Motion(this, (ms, done) => {
+      if (!this.change) return
+      this.change = done ? null : { ...this.change, ms }
+      this.queue_draw()
+    })
     /** The lines of text on the sky, wherever the page is scrolled to. */
     private textLines: () => TextLine[] = () => []
+    /** The lines as they were drawn the last time. */
+    private lines: TextLine[] = []
     /** Target scroll fade: 0 while the hero is in view, 1 once it has scrolled away. */
     private targetFade = 0
     private displayFade = 0
@@ -130,26 +132,20 @@ const Scene = GObject.registerClass(
     }
 
     setWeather(weather: SceneWeather | null) {
+      if (weather && this.shown && sameValues(weather, this.shown.weather)) return
       const sky = weather && skyOf(weather)
       const before = this.shown
+      const from = before && this.moment(before, this.lines)
       this.shown = sky && {
         weather,
         sky,
-        precipitation: sky.fall && new Precipitation(sky.fall, sky),
-        lines: before?.lines ?? [],
+        precipitation: sky.fall && fallingAs(sky.fall, sky, before),
       }
-      if (
-        this.motionAllowed &&
-        this.get_mapped() &&
-        before &&
-        sky &&
-        significantChange(before.sky, sky)
-      ) {
-        this.previous = before
-        this.transition = 0
-      } else {
-        this.previous = null
-        this.transition = 1
+      this.changing.stop()
+      this.change = null
+      if (this.motionAllowed && this.get_mapped() && from && sky) {
+        this.change = { from, cloudSeconds: this.cloudSeconds, ms: 0 }
+        this.changing.run(0, skyChangeMs)
       }
       this.syncTick()
       this.queue_draw()
@@ -174,15 +170,25 @@ const Scene = GObject.registerClass(
       return this.displayFade >= 1 && this.targetFade >= 1
     }
 
-    private get transitioning() {
-      return this.transition < 1 || this.fadeProgress < 1
+    /** The sky as it is now, with the text on it at `lines`. */
+    private moment({ sky, precipitation }: Shown, lines: TextLine[]): Moment {
+      const goal: Moment = {
+        sky,
+        clouds: placesOf(sky, this.cloudSeconds),
+        falling: precipitation ? [{ drops: precipitation, shown: 1 }] : [],
+        lines,
+      }
+      if (!this.change) return goal
+      const { from, cloudSeconds, ms } = this.change
+      const clouds = drifted(from.clouds, this.cloudSeconds - cloudSeconds)
+      return skyBetween({ ...from, clouds }, goal, ms / skyChangeMs)
     }
 
     animate(enabled: boolean) {
       this.motionAllowed = enabled
       if (!enabled) {
-        this.previous = null
-        this.transition = 1
+        this.changing.stop()
+        this.change = null
         this.displayFade = this.targetFade
         this.fadeProgress = 1
       }
@@ -191,7 +197,7 @@ const Scene = GObject.registerClass(
 
     private interval() {
       if (!this.motionAllowed || !this.get_mapped()) return null
-      return skyInterval(this.shown?.sky ?? null, this.hidden, this.transitioning)
+      return skyInterval(this.shown?.sky ?? null, this.hidden, this.fadeProgress < 1)
     }
 
     private syncTick() {
@@ -218,10 +224,6 @@ const Scene = GObject.registerClass(
         this.frame = frame
         this.seconds += dt
         this.cloudSeconds += (dt * (2.6 + Math.min(this.shown?.weather.wind ?? 8, 60) * 0.1)) / 3.4
-        if (this.transition < 1) {
-          this.transition = Math.min(1, this.transition + dt / TRANSITION_SECONDS)
-          if (this.transition >= 1) this.previous = null
-        }
         if (this.fadeProgress < 1) {
           this.fadeProgress = Math.min(1, this.fadeProgress + dt / FADE_LERP_SECONDS)
           const eased = 1 - (1 - this.fadeProgress) ** 3
@@ -254,10 +256,9 @@ const Scene = GObject.registerClass(
       if (!this.shown) return
       this.entrance = entrance
       this.origin = origin
+      const moment = this.moment(this.shown, this.lines)
       // A page that is scrolled down has no sky, but the picture still has to get back.
-      faded(snapshot, 1 - this.displayFade * entrance.rest, () =>
-        this.drawSky(snapshot, this.shown!),
-      )
+      faded(snapshot, 1 - this.displayFade * entrance.rest, () => this.drawSky(snapshot, moment))
       this.entrance = arrived
     }
 
@@ -265,44 +266,38 @@ const Scene = GObject.registerClass(
       const width = this.get_width(),
         height = this.get_height()
       if (width <= 0 || height <= 0 || !this.shown) return
-      this.shown.lines = this.textLines()
+      const moment = this.moment(this.shown, this.textLines())
+      this.lines = moment.lines
 
-      snapshot.push_clip(rect(0, 0, width, height))
-      if (this.previous) this.drawScene(snapshot, width, height, this.previous)
-      const eased = this.previous ? 1 - (1 - this.transition) ** 3 : 1
-      faded(snapshot, eased, () => this.drawScene(snapshot, width, height, this.shown!))
+      const { page } = moment.sky
+      const bounds = rect(0, 0, width, height)
+      const fade = this.displayFade
+      snapshot.push_clip(bounds)
+      snapshot.append_color(rgba(page), bounds)
+      if (fade < 1) this.drawSky(snapshot, moment)
+      if (fade > 0 && fade < 1) snapshot.append_color(rgba(page, fade), bounds)
       snapshot.pop()
     }
 
-    private drawScene(snapshot: Gtk.Snapshot, width: number, height: number, shown: Shown) {
-      const { page } = shown.sky
-      const bounds = rect(0, 0, width, height)
-      const fade = this.displayFade
-      snapshot.append_color(rgba(page), bounds)
-      if (fade >= 1) return
-      this.drawSky(snapshot, shown)
-      if (fade > 0) snapshot.append_color(rgba(page, fade), bounds)
-    }
-
-    private drawSky(snapshot: Gtk.Snapshot, shown: Shown) {
+    private drawSky(snapshot: Gtk.Snapshot, moment: Moment) {
       // The right side of the sky stays the same in a narrower panel.
       const left = this.get_width() - skyWidth
-      const lines = shown.lines.map((line) => ({ ...line, right: line.right - left }))
+      const lines = moment.lines.map((line) => ({ ...line, right: line.right - left }))
       const { row } = this.entrance
       const origin = { x: this.origin.x - left, y: this.origin.y }
       snapshot.save()
       snapshot.translate(point(left, 0))
       this.drawContents(
         snapshot,
-        { ...shown, lines },
-        row && { ...row, origin, picture: rowSky(shown.sky) },
+        { ...moment, lines },
+        row && { ...row, origin, picture: rowSky(moment.sky) },
       )
       snapshot.restore()
     }
 
     private drawContents(
       snapshot: Gtk.Snapshot,
-      { sky, precipitation, lines }: Shown,
+      { sky, clouds: drifting, falling, lines }: Moment,
       row: GrowingRow | null,
     ) {
       const { rise, clouds, rest } = this.entrance
@@ -314,7 +309,7 @@ const Scene = GObject.registerClass(
 
       const { sun, moon } = row ? growingDiscs(sky, row) : sky
       const disc = sun.shown ? sun : moon.shown ? moon : null
-      const lit = disc ? { ...sky, light: { ...sky.light, x: disc.x, y: disc.y } } : sky
+      const lit = row && disc ? { ...sky, light: { ...sky.light, x: disc.x, y: disc.y } } : sky
       snapshot.save()
       snapshot.translate(point(0, (1 - rise) * riseHeight))
       faded(snapshot, sun.shown, () => drawSun(snapshot, sun, this.seconds))
@@ -323,18 +318,19 @@ const Scene = GObject.registerClass(
 
       if (sky.covered > 0)
         snapshot.append_color(rgba(sky.sheet, sky.covered * rest), rect(0, 0, skyWidth, skyHeight))
-      const places = this.cloudPlaces(sky, row)
+      const places = this.cloudPlaces(drifting, row)
+      const storm = sky.kind === "storm" && (!this.change || this.change.from.sky.kind === "storm")
       const lightning =
-        sky.kind === "storm" && this.tick !== undefined && !row
+        storm && this.tick !== undefined && !row
           ? this.lightning.update(sky, places, this.seconds)
           : 0
       if (lightning > 0) this.lightning.drawBolt(snapshot, places, lightning)
       // All of it is behind all clouds.
-      if (precipitation) {
-        precipitation.prepare(this)
-        faded(snapshot, rest, () => {
-          for (const { index, x, y } of places)
-            precipitation.draw(snapshot, index, x, y, this.seconds)
+      for (const { drops, shown } of falling) {
+        drops.prepare(this)
+        faded(snapshot, shown * rest, () => {
+          for (const { index, x, y, cloud } of places)
+            faded(snapshot, cloud.shown, () => drops.draw(snapshot, index, x, y, this.seconds))
         })
       }
       const front = row && places.filter(({ index }) => row.picture.sky.clouds[index].shown).at(-1)
@@ -370,15 +366,17 @@ const Scene = GObject.registerClass(
       })
     }
 
-    /** The clouds as they are at the moment, from the furthest to the nearest. */
-    private cloudPlaces({ clouds }: Sky, row: GrowingRow | null) {
+    /**
+     * The clouds on their way into the sky, from the furthest to the nearest. They slowly move up and
+     * down.
+     */
+    private cloudPlaces(places: CloudPlace[], row: GrowingRow | null): CloudPlace[] {
       const [near, far] = row ? cloudTravel.row : cloudTravel.opening
-      return clouds
-        .map((cloud, index) => {
+      return places
+        .map(({ index, x, y, cloud }) => {
           const start = row?.picture.sky.clouds[index]
           const bob = Math.sin(this.seconds * 0.24 + index * 1.7) * 1.8
-          const x = cloudX(cloud, this.cloudSeconds)
-          const place = { x, y: cloud.y + bob, scale: cloud.scale }
+          const place = { x, y: y + bob, scale: cloud.scale }
           if (row && start?.shown) {
             const from = fromRow(start, row.origin)
             const spot = carried(from, place, row.growth, tall.cloud)
@@ -388,7 +386,6 @@ const Scene = GObject.registerClass(
           const travel = (1 - this.entrance.clouds) * mix(near, far, cloud.depth)
           return { index, x: x + travel, y: place.y, cloud }
         })
-        .filter(({ cloud }) => cloud.shown > 0)
         .sort((a, b) => a.cloud.depth - b.cloud.depth)
     }
   },
@@ -428,8 +425,8 @@ export default function WeatherScene({
   createEffect(() => {
     if (active()) scene.restart()
   })
+  createEffect(() => scene.setWeather(weather()))
   createEffect(() => {
-    scene.setWeather(weather())
     active()
     animate()
   })

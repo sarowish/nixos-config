@@ -179,10 +179,11 @@ window.SidePanel {
       --text: #f7f9fd;
       --text-muted: color-mix(in srgb, #ffffff 74%, var(--section));
       --on-sky: color-mix(in srgb, #ffffff 92%, var(--page));
-      --button: color-mix(in srgb, #ffffff 11%, var(--section));
-      --button-hover: color-mix(in srgb, #ffffff 18%, var(--section));
-      --selected: color-mix(in srgb, #ffffff 32%, var(--section));
-      --selected-hover: color-mix(in srgb, #ffffff 40%, var(--section));
+      // See-through, so that they follow a section that changes its colour.
+      --button: color-mix(in srgb, #ffffff 11%, transparent);
+      --button-hover: color-mix(in srgb, #ffffff 18%, transparent);
+      --selected: color-mix(in srgb, #ffffff 32%, transparent);
+      --selected-hover: color-mix(in srgb, #ffffff 40%, transparent);
       --on-selected: #ffffff;
       --pastel: #cfe3fb;
       --on-pastel: #14233a;
@@ -236,6 +237,8 @@ window.SidePanel {
     padding: 14px 16px;
     border-radius: $section-radius;
     background: var(--section);
+    // Changes along with the sky, see `skyChangeMs`.
+    transition: background-color 450ms cubic-bezier(0.33, 1, 0.68, 1);
   }
 
   .trend-card {

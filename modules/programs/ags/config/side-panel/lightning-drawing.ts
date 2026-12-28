@@ -3,6 +3,7 @@ import Gsk from "gi://Gsk?version=4.0"
 import { boltOutlines, lightningAt } from "./lightning"
 import { mixed, skyHeight, skyWidth, type Rgb, type Sky } from "./sky"
 import { cloudBounds, faded, inCloud, rgba } from "./sky-drawing"
+import type { CloudPlace } from "./sky-change"
 import { point, rect } from "./still"
 
 const boltColor: Rgb = [238, 241, 255]
@@ -14,9 +15,6 @@ const litBottom: Rgb = [188, 200, 238]
 // Bolts strike beside the text, at a different place every time.
 const targets = [297, 335, 280, 318]
 
-/** Where a cloud is on the sky. */
-export type Place = { index: number; x: number; y: number }
-
 /** The lightning of a storm. Every strike lights up the cloud that it comes from. */
 export class Lightning {
   private strike = -1
@@ -26,7 +24,7 @@ export class Lightning {
   private bolt: { path: Gsk.Path; color: Rgb }[] = []
 
   /** Finds out how bright the lightning is, and picks a near cloud when a new one strikes. */
-  update({ clouds }: Sky, places: Place[], seconds: number) {
+  update({ clouds }: Sky, places: CloudPlace[], seconds: number) {
     const { strength, strike } = lightningAt(seconds)
     if (strength <= 0 || strike === this.strike) return strength
     const target = targets[strike % targets.length]
@@ -50,7 +48,7 @@ export class Lightning {
   }
 
   /** The brighter sky and the bolt, which are behind all clouds. */
-  drawBolt(snapshot: Gtk.Snapshot, places: Place[], strength: number) {
+  drawBolt(snapshot: Gtk.Snapshot, places: CloudPlace[], strength: number) {
     const place = places.find(({ index }) => index === this.cloud)
     snapshot.append_color(rgba(litSky, strength * 0.2), rect(0, 0, skyWidth, skyHeight))
     if (!place) return
@@ -64,7 +62,12 @@ export class Lightning {
   }
 
   /** Lights up the cloud of the strike, right after it was drawn, without shining past its edge. */
-  drawCloud(snapshot: Gtk.Snapshot, { clouds }: Sky, { index, x, y }: Place, strength: number) {
+  drawCloud(
+    snapshot: Gtk.Snapshot,
+    { clouds }: Sky,
+    { index, x, y }: CloudPlace,
+    strength: number,
+  ) {
     if (index !== this.cloud) return
     const { scale } = clouds[index]
     const color = (part: number, alpha: number) =>
