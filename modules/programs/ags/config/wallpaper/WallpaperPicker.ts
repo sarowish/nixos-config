@@ -500,7 +500,10 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
     child: blurredCard,
     open,
     growth: fromCenter,
-    onClose: () => hide(),
+    onClose: () => {
+      // The preview shows the bar, whose popups open above it like above any other wallpaper.
+      if (!preview) hide()
+    },
     canDismiss: () => !colorOpen.peek() && !monitorMenu.visible,
     onOpenSettled: () => {
       const refresh = pendingRefresh
@@ -1149,6 +1152,7 @@ export function createWallpaperPicker(css: string, focusedOutput: () => string |
       if (open.peek() || preview || openingPreview) hide()
       else show()
     },
+    close: () => hide(),
     endPreview,
     reloadCss(next: string) {
       theme.reload(next)

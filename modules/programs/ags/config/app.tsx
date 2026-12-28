@@ -135,6 +135,8 @@ app.start({
             services.niri.state.peek().windows.flatMap(({ app_id }) => app_id ?? []),
         }),
       ))
+      // An app that opens would stay hidden behind the wallpaper preview.
+      wallpaperPicker?.close()
       instance.toggle(monitor)
     }
     reloadLauncherCss = (css: string) => launcher?.reloadCss(css)

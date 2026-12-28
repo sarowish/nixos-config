@@ -1,13 +1,15 @@
 // Run with: direnv exec . sh -ec 'XDG_STATE_HOME=$(mktemp -d "${TMPDIR:-/tmp}/ags-wallpaper-picker-test-XXXXXX") ags run tests/wallpaper-picker.ts --gtk 4'
 // Uses isolated browsing state and temporary overlay surfaces; never changes wallpapers.
+// Needs a running awww-daemon, and at least one wallpaper in the user's folder for the preview.
 import app from "ags/gtk4/app"
-import { createRoot } from "ags"
+import { createRoot, createState, onCleanup } from "ags"
 import { Astal, Gtk } from "ags/gtk4"
 import Gio from "gi://Gio?version=2.0"
 import GLib from "gi://GLib?version=2.0"
 import { timeout } from "ags/time"
 import { createWallpaperPicker } from "../wallpaper/WallpaperPicker"
 import { shadowRoom } from "../widgets/PopupFrame"
+import PopupWindow, { above } from "../widgets/PopupWindow"
 import { texturePixels } from "./texture-pixels"
 import style from "../style.scss"
 
@@ -73,8 +75,29 @@ app.start({
       const expectedY = Math.round((geometry.height - expectedHeight) / 2)
 
       let picker!: ReturnType<typeof createWallpaperPicker>
+      const [barPopupOpen, setBarPopupOpen] = createState(false)
+      const barButton = new Gtk.Button({ label: "Clock", halign: Gtk.Align.CENTER })
+      let barPopup!: ReturnType<typeof PopupWindow>
       createRoot((cleanup) => {
         dispose = cleanup
+        const bar = new Astal.Window({
+          name: `bar-${monitor.connector}`,
+          gdkmonitor: monitor,
+          anchor: Astal.WindowAnchor.BOTTOM | Astal.WindowAnchor.LEFT | Astal.WindowAnchor.RIGHT,
+          height_request: 30,
+          child: barButton,
+        })
+        app.add_window(bar)
+        bar.present()
+        onCleanup(() => bar.destroy())
+        barPopup = PopupWindow({
+          name: "bar-popup",
+          className: "BarPopup",
+          place: above(barButton),
+          child: new Gtk.Label({ label: "Popup" }),
+          open: barPopupOpen,
+          onClose: () => setBarPopupOpen(false),
+        })
         picker = createWallpaperPicker(style, () => monitor.connector ?? undefined)
       })
 
@@ -181,6 +204,28 @@ app.start({
         "Open did not finish immediately when animations are disabled",
       )
 
+      // A popup of the bar opens above the preview and leaves it open.
+      const preview = () => app.get_window("wallpaper-preview")
+      const previewButton = widgets(window).find(
+        (widget) => widget instanceof Gtk.Button && widget.label === "Preview",
+      ) as Gtk.Button
+      for (let waited = 0; waited < 10_000 && !previewButton.sensitive; waited += 50) await wait(50)
+      check(previewButton.sensitive, "No wallpaper was ready for a preview")
+      previewButton.emit("clicked")
+      for (let waited = 0; waited < 10_000 && !preview()?.visible; waited += 50) await wait(50)
+      check(preview()?.visible, "The preview did not open")
+      await wait(100)
+      setBarPopupOpen(true)
+      await wait(100)
+      check(preview()?.visible, "Opening a popup of the bar closed the preview")
+      check(barPopup.window.visible, "The popup of the bar did not open above the preview")
+      setBarPopupOpen(false)
+      await wait(100)
+      check(preview()?.visible, "Closing a popup of the bar closed the preview")
+      picker.toggle()
+      check(!preview(), "Toggling the picker did not close the preview")
+      picker.open(monitor)
+
       // Cleanup during an active close animation must not fail or log criticals.
       settings.gtk_enable_animations = true
       await wait(40)
@@ -190,7 +235,7 @@ app.start({
       dispose = () => {}
 
       console.log(
-        "Wallpaper picker animation passed: open/close motion, rendered closing card, mid-close reversal, reduced motion, and mid-close cleanup",
+        "Wallpaper picker animation passed: open/close motion, rendered closing card, mid-close reversal, reduced motion, bar popups in the preview, and mid-close cleanup",
       )
     } catch (error) {
       console.error(error)
