@@ -244,7 +244,7 @@ export const PanelPages = GObject.registerClass(
 
       const large = temperatureOf(weather.temperature, this, visible)
       const small = temperatureOf(summary.temperature, controls, controlsArea)
-      const icon = widgetStill(summary.icon, controls, controlsArea)
+      const icon = widgetStill(summary.picture, controls, controlsArea)
       const stills = (widgets: Gtk.Widget[], area: Graphene.Rect) =>
         widgets.map((widget) => widgetStill(widget, this, area))
       const [, row] = summary.widget.compute_bounds(controls)
@@ -262,7 +262,7 @@ export const PanelPages = GObject.registerClass(
         large,
       }
       // The row's picture has its text and its fill, without the icon and number that move away.
-      const moving = [summary.icon, summary.temperature]
+      const moving = [summary.picture, summary.temperature]
       for (const widget of moving) widget.opacity = 0
       drawnAgain(controls)
       const rowStill = widgetStill(summary.widget, controls, controlsArea)

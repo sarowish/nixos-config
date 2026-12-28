@@ -1,4 +1,4 @@
-import { createComputed, type Accessor } from "ags"
+import { createComputed, createEffect, type Accessor } from "ags"
 import { Gtk } from "ags/gtk4"
 import type { createWeather } from "../services/weather"
 import {
@@ -7,9 +7,10 @@ import {
   weatherCondition,
   weatherDaylight,
 } from "../services/weather-state"
-import { iconColors } from "./weather-colors"
+import { SkyPicture } from "./row-drawing"
+import { currentScene } from "./scene-weather"
+import { skyOf } from "./sky"
 import { weatherTime } from "./weather-format"
-import { registerWeatherIcons } from "./weather-icons"
 
 /** The weather row, with the parts that the panel moves on their own when it opens the page. */
 export type WeatherSummary = ReturnType<typeof createWeatherSummary>
@@ -23,7 +24,6 @@ export function createWeatherSummary({
   now: Accessor<number>
   onOpen: () => void
 }) {
-  registerWeatherIcons()
   const daylight = createComputed(() =>
     weather.forecast() ? weatherDaylight(weather.forecast()!, now()) : true,
   )
@@ -39,22 +39,21 @@ export function createWeatherSummary({
     )
   })
   const loaded = weather.forecast(Boolean)
-  let icon!: Gtk.Image
+  const picture = new SkyPicture({
+    valign: Gtk.Align.CENTER,
+    accessible_role: Gtk.AccessibleRole.PRESENTATION,
+  })
+  createEffect(() => {
+    const forecast = weather.forecast()
+    const south = (weather.location()?.latitude ?? 0) < 0
+    picture.set_sky(forecast && skyOf(currentScene(forecast, south, now())))
+  })
   let temperatureLabel!: Gtk.Label
   const widget = (
     <button class="weather-summary" tooltipText="Open weather" onClicked={onOpen}>
       <box orientation={Gtk.Orientation.VERTICAL} spacing={6}>
         <box spacing={14}>
-          <image
-            visible={loaded}
-            css={condition((value) => {
-              const { color, accent } = iconColors(value.icon)
-              return `color: ${color}; -gtk-icon-palette: warning ${accent};`
-            })}
-            iconName={condition((value) => value.icon)}
-            pixelSize={52}
-            $={(self: Gtk.Image) => (icon = self)}
-          />
+          {picture}
           <label
             class="temperature"
             visible={loaded}
@@ -116,5 +115,5 @@ export function createWeatherSummary({
       </box>
     </button>
   ) as Gtk.Button
-  return { widget, icon, temperature: temperatureLabel }
+  return { widget, picture, temperature: temperatureLabel }
 }

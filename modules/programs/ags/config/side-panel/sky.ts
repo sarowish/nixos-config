@@ -49,6 +49,16 @@ export type Cloud = {
   low: Rgb
 }
 
+/** The sun or moon. */
+type Disc = {
+  x: number
+  y: number
+  scale: number
+  shown: number
+  /** How far its rings have grown out of it, from 0 to 1. */
+  grown: number
+}
+
 /** Everything that a scene draws, in numbers, so that one sky can turn into another. */
 export type Sky = {
   kind: WeatherSceneKind
@@ -66,11 +76,8 @@ export type Sky = {
   glow: { x: number; y: number; color: Rgb; strength: number }
   /** What lights the fair clouds: from where, and with which edge, body and shaded side. */
   light: { x: number; y: number; up: number; lit: Rgb; body: Rgb; base: Rgb }
-  sun: { x: number; y: number; shown: number; color: Rgb; rings: Rgb }
-  moon: {
-    x: number
-    y: number
-    shown: number
+  sun: Disc & { color: Rgb; rings: Rgb }
+  moon: Disc & {
     /** From 0 (new) over 0.5 (full) to 1. */
     phase: number
     south: boolean
@@ -83,7 +90,7 @@ export type Sky = {
   mist: { strength: number; low: Rgb; puff: Rgb }
 }
 
-const rgb = (hex: string) =>
+export const rgb = (hex: string) =>
   [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)) as Rgb
 
 /** Goes from one value to another by its numbers. Everything else is that of `to`. */
@@ -397,8 +404,23 @@ export function skyOf(weather: SceneWeather): Sky | null {
       strength: sunShown ? open.glowStrength : moonShown ? open.glowStrength * power : 0,
     },
     light: { ...source, up: open.up, lit: open.lit, body: open.body, base: open.base },
-    sun: { ...sun, shown: sunShown ? 1 : 0, color: open.sun, rings: open.rings },
-    moon: { ...moon, shown: moonShown ? 1 : 0, phase, south: weather.south, power },
+    sun: {
+      ...sun,
+      scale: 1,
+      grown: 1,
+      shown: sunShown ? 1 : 0,
+      color: open.sun,
+      rings: open.rings,
+    },
+    moon: {
+      ...moon,
+      scale: 1,
+      grown: 1,
+      shown: moonShown ? 1 : 0,
+      phase,
+      south: weather.south,
+      power,
+    },
     stars: fair && !day ? 1 - twilight * 0.7 : 0,
     clouds: fair
       ? fairClouds(fairRows(kind, (weather.cloudCover ?? (kind === "clear" ? 0 : 50)) / 100))

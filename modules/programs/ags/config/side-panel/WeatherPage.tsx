@@ -3,17 +3,13 @@ import { Gtk } from "ags/gtk4"
 import Pango from "gi://Pango?version=1.0"
 import type { createWeather } from "../services/weather"
 import {
-  dayOf,
   forecastDays,
   forecastHours,
   forecastToday,
   hourIntervals,
-  moonPosition,
   precipitationOutlook,
   pressureTendency,
-  sunPosition,
   temperature,
-  twilight,
   uvLevel,
   weatherCondition,
   weatherDaylight,
@@ -29,6 +25,7 @@ import { measurement, weatherTime, weatherUpdated } from "./weather-format"
 import { registerWeatherIcons } from "./weather-icons"
 import { point } from "./still"
 import { DayPage, HourPage } from "./WeatherDetails"
+import { currentScene, dayScene, hourScene } from "./scene-weather"
 
 /** A day or an hour opened from the forecast, by its time. */
 type Detail = { kind: "day" | "hour"; time: number }
@@ -448,66 +445,16 @@ export function createWeatherPage({
     </box>
   ) as Gtk.Box
   // The scene shows the weather of whatever is open: now, an hour, or a day around midday.
-  const sceneWeather = createComputed<SceneWeather>(() => {
+  const sceneWeather = createComputed<SceneWeather | null>(() => {
     const forecast = weather.forecast(),
       detail = top()
+    if (!forecast) return null
     const south = (weather.location()?.latitude ?? 0) < 0
-    const sky = (day: WeatherDay | undefined, time: number) => {
-      const sun = sunPosition(day, time)
-      const moon = forecast ? moonPosition(forecast.days, time) : null
-      return {
-        sun: sun.state === "day" ? sun.progress : sun.state === "polar-day" ? 0.5 : null,
-        twilight: twilight(day, time),
-        moon: moon?.state === "up" ? moon.progress : null,
-        phase: day?.moonPhase ?? null,
-        south,
-      }
-    }
     const hour = openHour(),
       day = openDay()
-    if (forecast && detail?.kind === "hour" && hour)
-      return {
-        code: hour.code,
-        day: hour.day,
-        wind: hour.wind,
-        cloudCover: hour.cloudCover,
-        chance: hour.chance,
-        intensity: hour.precipitation,
-        ...sky(dayOf(forecast, hour.time), hour.time * 1000),
-      }
-    if (forecast && detail?.kind === "day" && day) {
-      const midday =
-        day.sunrise && day.sunset && day.sunset > day.sunrise
-          ? (day.sunrise + day.sunset) / 2
-          : day.time + 12 * 3600
-      const near = allHours().reduce<WeatherHour | undefined>(
-        (best, hour) =>
-          !best || Math.abs(hour.time - midday) < Math.abs(best.time - midday) ? hour : best,
-        undefined,
-      )
-      return {
-        code: day.code,
-        day: near?.day ?? true,
-        wind: near?.wind ?? null,
-        cloudCover: near?.cloudCover ?? null,
-        chance: day.chance,
-        intensity: near?.precipitation ?? null,
-        ...sky(day, midday * 1000),
-      }
-    }
-    const time = now()
-    const chances = hours()
-      .slice(0, 3)
-      .flatMap((hour) => (hour.chance === null ? [] : [hour.chance]))
-    return {
-      code: forecast?.current.code ?? null,
-      day: daylight(),
-      wind: forecast?.current.wind ?? null,
-      cloudCover: forecast?.current.cloudCover ?? null,
-      chance: chances.length ? Math.max(...chances) : null,
-      intensity: hours()[0]?.precipitation ?? null,
-      ...sky(today(), time),
-    }
+    if (detail?.kind === "hour" && hour) return hourScene(forecast, south, hour)
+    if (detail?.kind === "day" && day) return dayScene(forecast, south, day)
+    return currentScene(forecast, south, now())
   })
   // The scene fades as the shown page's hero scrolls away, reaching nothing once it has gone.
   const [fade, setFade] = createState(0)
@@ -546,7 +493,7 @@ export function createWeatherPage({
   const scene = WeatherScene({ weather: sceneWeather, fade, active, textLines })
   // The page takes the colour of its sky, and keeps that of the panel until there is one.
   const colors = sceneWeather((value) => {
-    const sky = skyOf(value)
+    const sky = value && skyOf(value)
     return sky && `--page: ${cssColor(sky.page)}; --section: ${cssColor(sky.section)};`
   })
   const overlay = (

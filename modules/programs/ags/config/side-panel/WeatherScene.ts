@@ -87,8 +87,8 @@ const Scene = GObject.registerClass(
       this.queue_draw()
     }
 
-    setWeather(weather: SceneWeather) {
-      const sky = skyOf(weather)
+    setWeather(weather: SceneWeather | null) {
+      const sky = weather && skyOf(weather)
       const before = this.shown
       this.shown = sky && {
         weather,
@@ -288,7 +288,7 @@ export default function WeatherScene({
   active,
   textLines,
 }: {
-  weather: Accessor<SceneWeather>
+  weather: Accessor<SceneWeather | null>
   /** 0 while the hero is in view, 1 once it has scrolled away. */
   fade: Accessor<number>
   active: Accessor<boolean>

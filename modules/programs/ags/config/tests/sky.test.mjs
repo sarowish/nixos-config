@@ -6,13 +6,14 @@ import { cloudOutlines } from "../side-panel/cloud-outlines.ts"
 const hooks = registerHooks({
   resolve: (specifier, context, nextResolve) =>
     nextResolve(
-      ["./easing", "./precipitation", "../services/weather-state"].includes(specifier)
+      ["./easing", "./precipitation", "./sky", "../services/weather-state"].includes(specifier)
         ? `${specifier}.ts`
         : specifier,
       context,
     ),
 })
 const { cloudShapes, cloudX, skyInterval, skyOf, skyWidth } = await import("../side-panel/sky.ts")
+const { rowSky } = await import("../side-panel/row-sky.ts")
 hooks.deregister()
 
 const weather = {
@@ -114,6 +115,15 @@ test("the rising sun and moon stand out above the largest cloud", () => {
       )
       const above = cloud.y - 62 * cloud.scale - (disc.y - radius)
       assert.ok(above >= radius * 0.9, `${JSON.stringify(time)}: ${above}`)
+    }
+})
+
+test("the weather row always has a picture, also at night without a moon", () => {
+  for (const [kind, code] of Object.entries(codes))
+    for (const time of [{}, { day: false, moon: 0.5 }, { day: false, moon: null }]) {
+      const { sky: row, stars } = rowSky(sky({ code, cloudCover: 0, ...time }))
+      const shown = [row.sun, row.moon, ...row.clouds].filter((part) => part.shown > 0)
+      assert.ok(shown.length + stars.length > 0, `${kind}, ${JSON.stringify(time)}`)
     }
 })
 

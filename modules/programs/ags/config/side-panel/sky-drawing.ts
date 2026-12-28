@@ -110,30 +110,48 @@ const ringRadii = [88, 66, 46]
 /** Where the outermost ring ends when it is at its largest. */
 const ringReach = ringRadii[0] * 1.05
 
-/** Flat rings, which slowly grow and shrink one after another. */
+/** Flat rings around 0, 0, which slowly grow and shrink one after another. */
 function drawRings(
   snapshot: Gtk.Snapshot,
-  x: number,
-  y: number,
   color: Rgb,
   opacities: number[],
+  grown: number,
   seconds: number,
 ) {
+  if (grown <= 0) return
+  // They grow out of the disc, and are fully there before they have their size.
+  const shown = Math.min(1, grown * 1.3)
   ringRadii.forEach((radius, index) => {
     const breath = (1 - Math.cos((((seconds + index * 0.8) * 2) / 12.5) * Math.PI)) / 2
-    disc(snapshot, x, y, radius * (1 + breath * 0.05), rgba(color, opacities[index]))
+    const size = mix(24, radius * (1 + breath * 0.05), grown)
+    disc(snapshot, 0, 0, size, rgba(color, opacities[index] * shown))
   })
 }
 
-const bob = (seconds: number) => -Math.cos((seconds * 2 * Math.PI) / 18) * 2
-
-export function drawSun(snapshot: Gtk.Snapshot, { sun }: Sky, seconds: number) {
-  const y = sun.y + bob(seconds)
-  drawRings(snapshot, sun.x, y, sun.rings, [0.09, 0.11, 0.15], seconds)
-  disc(snapshot, sun.x, y, 30, rgba(sun.color))
+/** Draws the sun or moon around 0, 0, in the size that it has on the page. */
+function onDisc(
+  snapshot: Gtk.Snapshot,
+  { x, y, scale, grown }: Sky["sun"] | Sky["moon"],
+  seconds: number,
+  draw: () => void,
+) {
+  // It slowly moves up and down, but not while it has no rings yet.
+  const bob = -Math.cos((seconds * 2 * Math.PI) / 18) * 2 * grown
+  snapshot.save()
+  snapshot.translate(point(x, y + bob))
+  snapshot.scale(scale, scale)
+  draw()
+  snapshot.restore()
 }
 
-export const moonRadius = 26
+export function drawSun(snapshot: Gtk.Snapshot, { sun }: Sky, seconds: number) {
+  onDisc(snapshot, sun, seconds, () => {
+    drawRings(snapshot, sun.rings, [0.09, 0.11, 0.15], sun.grown, seconds)
+    disc(snapshot, 0, 0, 30, rgba(sun.color))
+  })
+}
+
+const moonRadius = 26
 const moonLight: Rgb = [231, 225, 248]
 const moonDark: Rgb = [74, 74, 112]
 const moonSpot: Rgb = [207, 200, 234]
@@ -177,7 +195,7 @@ function litMoon(phase: number, south: boolean) {
 let lastMoon: ReturnType<typeof litMoon> | null = null
 
 /** The moon around 0, 0. */
-export function drawMoonDisc(snapshot: Gtk.Snapshot, phase: number, south: boolean) {
+function drawMoonDisc(snapshot: Gtk.Snapshot, phase: number, south: boolean) {
   // GTK keeps the picture of an outline for as long as the same one is drawn.
   if (lastMoon?.phase !== phase || lastMoon.south !== south) lastMoon = litMoon(phase, south)
   const { outline, spots } = lastMoon
@@ -192,13 +210,11 @@ export function drawMoonDisc(snapshot: Gtk.Snapshot, phase: number, south: boole
 }
 
 export function drawMoon(snapshot: Gtk.Snapshot, { moon }: Sky, seconds: number) {
-  const y = moon.y + bob(seconds)
   const opacities = [0.05, 0.07, 0.09].map((opacity) => opacity * moon.power)
-  drawRings(snapshot, moon.x, y, moonLight, opacities, seconds)
-  snapshot.save()
-  snapshot.translate(point(moon.x, y))
-  drawMoonDisc(snapshot, moon.phase, moon.south)
-  snapshot.restore()
+  onDisc(snapshot, moon, seconds, () => {
+    drawRings(snapshot, moonLight, opacities, moon.grown, seconds)
+    drawMoonDisc(snapshot, moon.phase, moon.south)
+  })
 }
 
 /** The stars, except behind the text and where the rings of the moon are. */
@@ -287,6 +303,7 @@ function fillFair(
 
 /** Where a cloud has to have disappeared: at the end of the lines of text that it passes behind. */
 function textBeside(lines: TextLine[], { scale }: Cloud, y: number) {
+  if (!lines.length) return -Infinity
   const passed = lines.filter((line) => y - 62 * scale < line.bottom && y + 26 * scale > line.top)
   return Math.max(0, ...(passed.length ? passed : lines).map((line) => line.right))
 }
