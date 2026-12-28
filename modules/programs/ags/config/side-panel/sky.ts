@@ -80,6 +80,7 @@ export type Sky = {
   stars: number
   clouds: Cloud[]
   fall: Fall | null
+  mist: { strength: number; low: Rgb; puff: Rgb }
 }
 
 const rgb = (hex: string) =>
@@ -102,7 +103,10 @@ export function mixed<Value>(from: Value, to: Value, amount: number): Value {
 
 export const cssColor = (color: Rgb) => `rgb(${color.map(Math.round).join(", ")})`
 
-/** The outline of each cloud, by its index in `cloudOutlines`, and whether it is mirrored. */
+/**
+ * The outline of each cloud, by its index in `cloudOutlines`, and whether it is mirrored. The clouds
+ * of a fair sky aren't, because their light comes from one side.
+ */
 export const cloudShapes = [
   { outline: 1 },
   { outline: 5 },
@@ -270,20 +274,32 @@ const atNight = (day: Cover, amount = 0.6) =>
   Object.fromEntries(
     Object.entries(day).map(([key, color]) => [key, mixed(color, nightBlue, amount)]),
   ) as Cover
+const mauve = rgb("#6d4a6f")
 /** At sunset, a covered sky gets a little mauve and orange on the tops of its clouds. */
 function atSunset(day: Cover): Cover {
   const dim = atNight(day, 0.28)
-  const mauve = (color: Rgb) => mixed(color, rgb("#6d4a6f"), 0.38)
+  const warm = (color: Rgb) => mixed(color, mauve, 0.38)
   const orange = rgb("#e0a08e")
   return {
-    page: mauve(dim.page),
-    section: mauve(dim.section),
-    sheet: mauve(dim.sheet),
+    page: warm(dim.page),
+    section: warm(dim.section),
+    sheet: warm(dim.sheet),
     farTop: mixed(dim.farTop, orange, 0.28),
     nearTop: mixed(dim.nearTop, orange, 0.34),
-    farLow: mauve(dim.farLow),
-    nearLow: mauve(dim.nearLow),
+    farLow: warm(dim.farLow),
+    nearLow: warm(dim.nearLow),
   }
+}
+
+/** Mist moves towards night and sunset like the clouds behind it. */
+function mistColors(day: boolean, twilight: number) {
+  const at = (color: Rgb, night: number) =>
+    mixed(
+      day ? color : mixed(color, nightBlue, night),
+      mixed(mixed(color, nightBlue, 0.28), mauve, 0.38),
+      twilight,
+    )
+  return { low: at(rgb("#a7b3bf"), 0.6), puff: at(rgb("#c9d2db"), 0.55) }
 }
 
 const fairSkies = {
@@ -388,6 +404,7 @@ export function skyOf(weather: SceneWeather): Sky | null {
       ? fairClouds(fairRows(kind, (weather.cloudCover ?? (kind === "clear" ? 0 : 50)) / 100))
       : coveredClouds(hasRain(kind) ? rainPlaces : overcastPlaces, covered),
     fall: hasRain(kind) ? fallOf(kind, weather) : null,
+    mist: { strength: kind === "fog" ? 1 : 0, ...mistColors(day, twilight) },
   }
 }
 

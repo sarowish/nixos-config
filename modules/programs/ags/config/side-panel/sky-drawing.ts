@@ -1,7 +1,16 @@
 import { Gdk, type Gtk } from "ags/gtk4"
 import Gsk from "gi://Gsk?version=4.0"
 import { cloudOutlines } from "./cloud-outlines"
-import { cloudShapes, mixed, stars, type Cloud, type Rgb, type Sky } from "./sky"
+import {
+  cloudShapes,
+  mixed,
+  skyHeight,
+  skyWidth,
+  stars,
+  type Cloud,
+  type Rgb,
+  type Sky,
+} from "./sky"
 import { mix } from "./easing"
 import { point, rect } from "./still"
 
@@ -10,11 +19,11 @@ export type TextLine = { top: number; bottom: number; right: number }
 
 const outlines = cloudOutlines.map((outline) => Gsk.Path.parse(outline)!)
 // Large enough for every outline.
-const cloudBounds = rect(-140, -90, 280, 130)
+export const cloudBounds = rect(-140, -90, 280, 130)
 
 const white: Rgb = [255, 255, 255]
 
-const smooth = (value: number) => {
+export const smooth = (value: number) => {
   const part = Math.max(0, Math.min(1, value))
   return part * part * (3 - 2 * part)
 }
@@ -206,6 +215,23 @@ export function drawStars(snapshot: Gtk.Snapshot, { moon }: Sky, right: number, 
   }
 }
 
+/** Draws with the middle of a cloud at 0, 0, and with its outline in its own size. */
+export function inCloud(
+  snapshot: Gtk.Snapshot,
+  index: number,
+  x: number,
+  y: number,
+  scale: number,
+  draw: (path: Gsk.Path) => void,
+) {
+  const { outline, mirrored } = cloudShapes[index]
+  snapshot.save()
+  snapshot.translate(point(x, y))
+  snapshot.scale(mirrored ? -scale : scale, scale)
+  draw(outlines[outline])
+  snapshot.restore()
+}
+
 /**
  * Fills the outline of a cloud, with the middle of the cloud at 0, 0. The colour is solid at the top
  * and melts away towards the base.
@@ -265,6 +291,49 @@ function textBeside(lines: TextLine[], { scale }: Cloud, y: number) {
   return Math.max(0, ...(passed.length ? passed : lines).map((line) => line.right))
 }
 
+function drawFair(
+  snapshot: Gtk.Snapshot,
+  path: Gsk.Path,
+  sky: Sky,
+  cloud: Cloud,
+  x: number,
+  y: number,
+  lines: TextLine[],
+) {
+  const { scale } = cloud
+  const right = textBeside(lines, cloud, y)
+  const from = right - 16
+  const to = right + 53
+  if (x - 100 * scale > to) return fillFair(snapshot, path, sky, cloud, x, y)
+
+  const across = (at: number) => point((at - x) / scale, 0)
+  const parts = [0, 0.25, 0.5, 0.75, 1]
+  // A patch of plain sky hides the rings sooner than the cloud gets solid.
+  snapshot.push_fill(path, Gsk.FillRule.WINDING)
+  const covering = mix(from, to, 0.55)
+  snapshot.append_linear_gradient(
+    cloudBounds,
+    across(from),
+    across(covering),
+    parts.map((offset) => {
+      const at = mix(from, covering, offset)
+      const air = glowAt(sky.glow, at, y) * besideText(at, widest(lines))
+      return stop(offset, rgba(mixed(sky.page, sky.glow.color, air), smooth(offset)))
+    }),
+  )
+  snapshot.pop()
+  snapshot.push_mask(Gsk.MaskMode.ALPHA)
+  snapshot.append_linear_gradient(
+    cloudBounds,
+    across(from),
+    across(to),
+    parts.map((offset) => stop(offset, rgba(white, mix(behindText, 1, smooth(offset))))),
+  )
+  snapshot.pop()
+  fillFair(snapshot, path, sky, cloud, x, y)
+  snapshot.pop()
+}
+
 /**
  * A cloud of any sky, with its middle at `x` and `y`. A fair one is almost gone behind the text. In a
  * covered sky, `drawVeil` makes the text readable.
@@ -278,53 +347,16 @@ export function drawCloud(
   lines: TextLine[],
 ) {
   const cloud = sky.clouds[index]
-  const { outline, mirrored } = cloudShapes[index]
-  const path = outlines[outline]
   const { scale, fair, shown } = cloud
-  snapshot.save()
-  snapshot.translate(point(x, y))
-  snapshot.scale(scale, scale)
   // While one look turns into the other, both are there.
   faded(snapshot, shown * (1 - fair ** 3), () => {
-    snapshot.save()
-    if (mirrored) snapshot.scale(-1, 1)
-    fillCovered(snapshot, path, cloud, sky.melt)
-    snapshot.restore()
+    inCloud(snapshot, index, x, y, scale, (path) => fillCovered(snapshot, path, cloud, sky.melt))
   })
   faded(snapshot, shown * fair, () => {
-    const right = textBeside(lines, cloud, y)
-    const from = right - 16
-    const to = right + 53
-    if (x - 100 * scale > to) return fillFair(snapshot, path, sky, cloud, x, y)
-
-    const across = (at: number) => point((at - x) / scale, 0)
-    const parts = [0, 0.25, 0.5, 0.75, 1]
-    // A patch of plain sky hides the rings sooner than the cloud gets solid.
-    snapshot.push_fill(path, Gsk.FillRule.WINDING)
-    const covering = mix(from, to, 0.55)
-    snapshot.append_linear_gradient(
-      cloudBounds,
-      across(from),
-      across(covering),
-      parts.map((offset) => {
-        const at = mix(from, covering, offset)
-        const air = glowAt(sky.glow, at, y) * besideText(at, widest(lines))
-        return stop(offset, rgba(mixed(sky.page, sky.glow.color, air), smooth(offset)))
-      }),
+    inCloud(snapshot, index, x, y, scale, (path) =>
+      drawFair(snapshot, path, sky, cloud, x, y, lines),
     )
-    snapshot.pop()
-    snapshot.push_mask(Gsk.MaskMode.ALPHA)
-    snapshot.append_linear_gradient(
-      cloudBounds,
-      across(from),
-      across(to),
-      parts.map((offset) => stop(offset, rgba(white, mix(behindText, 1, smooth(offset))))),
-    )
-    snapshot.pop()
-    fillFair(snapshot, path, sky, cloud, x, y)
-    snapshot.pop()
   })
-  snapshot.restore()
 }
 
 export const widest = (lines: TextLine[]) => Math.max(0, ...lines.map((line) => line.right))
@@ -333,36 +365,29 @@ export const widest = (lines: TextLine[]) => Math.max(0, ...lines.map((line) => 
 // hides the whole sky.
 const calmLimits = [172, 215]
 
-/**
- * Lets a covered sky end in the page's colour at the bottom, and makes it calmer behind the buttons
- * and the text.
- */
-export function drawVeil(
-  snapshot: Gtk.Snapshot,
-  { page, calm }: Sky,
-  width: number,
-  lines: TextLine[],
-) {
-  const down = (from: number, to: number, stops: [number, number][]) =>
-    snapshot.append_linear_gradient(
-      rect(0, from, width, to - from),
-      point(0, from),
-      point(0, to),
-      stops.map(([offset, alpha]) => stop(offset, rgba(page, alpha))),
-    )
-  down(262, 354, [
-    [0, 0],
-    [1, 1],
-  ])
-  down(0, 138, [
-    [0, 0.7],
-    [0.48, 0.62],
-    [0.72, 0.25],
-    [1, 0],
+/** Lets a covered sky end in the page's colour. */
+export function drawBottom(snapshot: Gtk.Snapshot, { page }: Sky) {
+  const from = 262
+  snapshot.append_linear_gradient(
+    rect(0, from, skyWidth, skyHeight - from),
+    point(0, from),
+    point(0, skyHeight),
+    [stop(0, rgba(page, 0)), stop(1, rgba(page))],
+  )
+}
+
+/** Makes a covered sky calmer behind the buttons and the text. */
+export function drawVeil(snapshot: Gtk.Snapshot, { page, calm }: Sky, lines: TextLine[]) {
+  const top = 138
+  snapshot.append_linear_gradient(rect(0, 0, skyWidth, top), point(0, 0), point(0, top), [
+    stop(0, rgba(page, 0.7)),
+    stop(0.48, rgba(page, 0.62)),
+    stop(0.72, rgba(page, 0.25)),
+    stop(1, rgba(page, 0)),
   ])
   const right = Math.max(calmLimits[0], Math.min(calmLimits[1], widest(lines)))
   snapshot.append_linear_gradient(
-    rect(0, 0, right + 130, 354),
+    rect(0, 0, right + 130, skyHeight),
     point(right, 0),
     point(right + 130, 0),
     [0, 0.25, 0.5, 0.75, 1].map((offset) => stop(offset, rgba(page, calm * (1 - smooth(offset))))),

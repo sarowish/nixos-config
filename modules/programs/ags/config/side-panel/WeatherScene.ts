@@ -1,13 +1,15 @@
 import { createEffect, onCleanup, type Accessor } from "ags"
-import { Gdk, Gtk } from "ags/gtk4"
+import { Gtk } from "ags/gtk4"
 import GObject from "gi://GObject?version=2.0"
-import Gsk from "gi://Gsk?version=4.0"
 import { between } from "./easing"
+import { Lightning } from "./lightning-drawing"
+import { drawMist } from "./mist"
 import { motionAllowed } from "./Motion"
 import { Precipitation } from "./precipitation-drawing"
 import { cloudX, skyHeight, skyInterval, skyOf, skyWidth, type SceneWeather, type Sky } from "./sky"
 import {
   drawAir,
+  drawBottom,
   drawCloud,
   drawMoon,
   drawStars,
@@ -19,46 +21,7 @@ import {
   type TextLine,
 } from "./sky-drawing"
 import { point, rect } from "./still"
-import { color, withAlpha } from "./weather-colors"
 import type { SkyEntrance } from "./weather-transition"
-import { lightningPulse } from "./weather-scene-math"
-
-const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value))
-
-function ellipticalGlow(
-  snapshot: Gtk.Snapshot,
-  x: number,
-  y: number,
-  rx: number,
-  ry: number,
-  fill: Gdk.RGBA,
-  strength: number,
-) {
-  snapshot.append_radial_gradient(rect(x - rx, y - ry, rx * 2, ry * 2), point(x, y), rx, ry, 0, 1, [
-    new Gsk.ColorStop({ offset: 0, color: withAlpha(fill, strength) }),
-    new Gsk.ColorStop({ offset: 0.45, color: withAlpha(fill, strength * 0.52) }),
-    new Gsk.ColorStop({ offset: 0.78, color: withAlpha(fill, strength * 0.14) }),
-    new Gsk.ColorStop({ offset: 1, color: withAlpha(fill, 0) }),
-  ])
-}
-
-function pushHorizontalHeroMask(
-  snapshot: Gtk.Snapshot,
-  width: number,
-  height: number,
-  left: number,
-  mid: number,
-  fullStop = 0.68,
-) {
-  const white = color("#ffffff")
-  snapshot.push_mask(Gsk.MaskMode.ALPHA)
-  snapshot.append_linear_gradient(rect(0, 0, width, height), point(0, 0), point(width, 0), [
-    new Gsk.ColorStop({ offset: 0, color: withAlpha(white, left) }),
-    new Gsk.ColorStop({ offset: 0.36, color: withAlpha(white, mid) }),
-    new Gsk.ColorStop({ offset: fullStop, color: white }),
-  ])
-  snapshot.pop()
-}
 
 /** Whether a sky looks so different that it has to fade into the new one. */
 function significantChange(from: Sky, to: Sky) {
@@ -111,6 +74,7 @@ const Scene = GObject.registerClass(
     private frame = 0
     private tick?: number
     private entrance = arrived
+    private lightning = new Lightning()
 
     setup(textLines: () => TextLine[]) {
       this.textLines = textLines
@@ -246,28 +210,23 @@ const Scene = GObject.registerClass(
       snapshot.pop()
     }
 
-    private drawScene(
-      snapshot: Gtk.Snapshot,
-      width: number,
-      height: number,
-      { weather, sky, precipitation, lines: shownLines }: Shown,
-    ) {
+    private drawScene(snapshot: Gtk.Snapshot, width: number, height: number, shown: Shown) {
+      const { sky } = shown
       const fade = this.displayFade
       if (fade >= 1) return snapshot.append_color(rgba(sky.page), rect(0, 0, width, height))
       // The right side of the sky stays the same in a narrower panel.
       const left = width - skyWidth
-      const lines = shownLines.map((line) => ({ ...line, right: line.right - left }))
+      const lines = shown.lines.map((line) => ({ ...line, right: line.right - left }))
       snapshot.save()
       snapshot.translate(point(left, 0))
       drawAir(snapshot, sky, skyWidth, height, widest(lines))
-      this.drawContents(snapshot, { weather, sky, precipitation, lines })
+      this.drawContents(snapshot, { ...shown, lines })
       if (fade > 0) snapshot.append_color(rgba(sky.page, fade), rect(0, 0, skyWidth, height))
       snapshot.restore()
     }
 
-    private drawContents(snapshot: Gtk.Snapshot, { weather, sky, precipitation, lines }: Shown) {
+    private drawContents(snapshot: Gtk.Snapshot, { sky, precipitation, lines }: Shown) {
       const { glow, rise, clouds, rest } = this.entrance
-      const { kind } = sky
       const right = widest(lines)
       faded(snapshot, rest * sky.stars, () => drawStars(snapshot, sky, right, this.seconds))
 
@@ -280,6 +239,11 @@ const Scene = GObject.registerClass(
       if (sky.covered > 0)
         snapshot.append_color(rgba(sky.sheet, sky.covered), rect(0, 0, skyWidth, skyHeight))
       const places = this.cloudPlaces(sky)
+      const lightning =
+        sky.kind === "storm" && this.tick !== undefined
+          ? this.lightning.update(sky, places, this.seconds)
+          : 0
+      if (lightning > 0) this.lightning.drawBolt(snapshot, places, lightning)
       // All of it is behind all clouds.
       if (precipitation) {
         precipitation.prepare(this)
@@ -289,13 +253,16 @@ const Scene = GObject.registerClass(
         })
       }
       faded(snapshot, between(clouds, 0, 0.5), () => {
-        for (const { index, x, y } of places) drawCloud(snapshot, sky, index, x, y, lines)
+        for (const place of places) {
+          drawCloud(snapshot, sky, place.index, place.x, place.y, lines)
+          if (lightning > 0) this.lightning.drawCloud(snapshot, sky, place, lightning)
+        }
       })
-      faded(snapshot, rest, () => {
-        if (kind === "storm" && this.tick !== undefined) this.drawLightning(snapshot)
-        if (kind === "fog") this.drawFog(snapshot, skyWidth, skyHeight, weather.day, this.seconds)
+      faded(snapshot, sky.covered, () => {
+        drawVeil(snapshot, sky, lines)
+        faded(snapshot, sky.mist.strength * rest, () => drawMist(snapshot, sky, this.seconds))
+        drawBottom(snapshot, sky)
       })
-      faded(snapshot, sky.covered, () => drawVeil(snapshot, sky, skyWidth, lines))
     }
 
     /** Where the clouds are at the moment, from the furthest to the nearest. */
@@ -309,90 +276,6 @@ const Scene = GObject.registerClass(
         })
         .filter(({ shown }) => shown > 0)
         .sort((a, b) => a.depth - b.depth)
-    }
-
-    /** Sheet lightning lights up the front of the clouds. */
-    private drawLightning(snapshot: Gtk.Snapshot) {
-      const { intensity, seed } = lightningPulse(this.seconds)
-      if (intensity <= 0.005) return
-      const x = skyWidth * 0.7 + ((seed % 3) - 1) * 26
-      const y = 152 + (seed % 2) * 18
-      const glow = color("#8aa4eb")
-      snapshot.append_linear_gradient(rect(0, 0, skyWidth, 300), point(0, 0), point(0, 300), [
-        new Gsk.ColorStop({ offset: 0, color: withAlpha(glow, intensity * 0.34) }),
-        new Gsk.ColorStop({ offset: 1, color: withAlpha(glow, 0) }),
-      ])
-      ellipticalGlow(snapshot, x, y, 175, 76, glow, intensity * 0.5)
-      ellipticalGlow(snapshot, x - 44, y + 24, 96, 40, color("#e2e9ff"), intensity * 0.4)
-    }
-
-    private drawFog(
-      snapshot: Gtk.Snapshot,
-      width: number,
-      height: number,
-      day: boolean,
-      t: number,
-    ) {
-      const bands = day
-        ? [
-            { y: 122, amp: 14, freq: 0.012, sp: 0.14, h: 64, col: color("#aab6cf"), a: 0.36 },
-            { y: 162, amp: 16, freq: 0.015, sp: -0.18, h: 74, col: color("#d4dff2"), a: 0.46 },
-            { y: 202, amp: 13, freq: 0.011, sp: 0.22, h: 64, col: color("#8c98b3"), a: 0.42 },
-            { y: 234, amp: 10, freq: 0.017, sp: -0.16, h: 52, col: color("#dfe8f7"), a: 0.38 },
-          ]
-        : [
-            { y: 124, amp: 14, freq: 0.012, sp: 0.14, h: 64, col: color("#6f7ca0"), a: 0.36 },
-            { y: 164, amp: 16, freq: 0.015, sp: -0.18, h: 72, col: color("#8a98bd"), a: 0.44 },
-            { y: 204, amp: 13, freq: 0.011, sp: 0.22, h: 62, col: color("#5a678a"), a: 0.42 },
-            { y: 236, amp: 10, freq: 0.017, sp: -0.16, h: 52, col: color("#99a8cf"), a: 0.36 },
-          ]
-
-      const white = color("#ffffff")
-      // Confine fog bands cleanly to the hero region so cards below stay crisp.
-      snapshot.push_mask(Gsk.MaskMode.ALPHA)
-      snapshot.append_linear_gradient(rect(0, 80, width, 220), point(0, 90), point(0, 295), [
-        new Gsk.ColorStop({ offset: 0, color: withAlpha(white, 0.35) }),
-        new Gsk.ColorStop({ offset: 0.25, color: white }),
-        new Gsk.ColorStop({ offset: 0.76, color: withAlpha(white, 0.85) }),
-        new Gsk.ColorStop({ offset: 1, color: withAlpha(white, 0) }),
-      ])
-      snapshot.pop()
-
-      pushHorizontalHeroMask(snapshot, width, Math.min(height, 320), 0.28, 0.58, 0.75)
-
-      snapshot.push_blur(9)
-      for (let i = 0; i < bands.length; i++) {
-        const band = bands[i]
-        const builder = Gsk.PathBuilder.new()
-        builder.move_to(-20, band.y + band.h)
-        for (let x = -20; x <= width + 20; x += 12) {
-          const y =
-            band.y +
-            Math.sin(x * band.freq + i * 1.9 + t * band.sp) * band.amp * 0.65 +
-            Math.cos(x * band.freq * 1.9 - t * band.sp * 1.2) * band.amp * 0.35
-          builder.line_to(x, y)
-        }
-        builder.line_to(width + 20, band.y + band.h)
-        builder.close()
-        const path = builder.to_path()
-
-        snapshot.push_fill(path, Gsk.FillRule.WINDING)
-        snapshot.append_linear_gradient(
-          rect(-20, band.y - band.amp, width + 40, band.h + band.amp),
-          point(0, band.y - band.amp),
-          point(0, band.y + band.h),
-          [
-            new Gsk.ColorStop({ offset: 0, color: withAlpha(band.col, band.a) }),
-            new Gsk.ColorStop({ offset: 0.45, color: withAlpha(band.col, band.a * 0.72) }),
-            new Gsk.ColorStop({ offset: 1, color: withAlpha(band.col, 0) }),
-          ],
-        )
-        snapshot.pop()
-      }
-      snapshot.pop()
-
-      snapshot.pop()
-      snapshot.pop()
     }
   },
 )

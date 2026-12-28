@@ -27,7 +27,6 @@ import {
   weatherSceneKind,
   windDirection,
 } from "../services/weather-state.ts"
-import { lightningPulse } from "../side-panel/weather-scene-math.ts"
 
 function response() {
   return {
@@ -615,15 +614,4 @@ test("bar weather cues surface only actionable nowcast, air quality, daytime UV,
     weatherBarCue(make({ current: { temperature: 28, feelsLike: 32 } }), null, start * 1000),
     { kind: "feels-warm", text: "feels 32°" },
   )
-})
-
-test("weather scene varies lightning strikes", () => {
-  const quiet = lightningPulse(1)
-  const primary = lightningPulse(3.68)
-  const secondary = lightningPulse(3.96)
-  const nextStrike = lightningPulse(14.68)
-  assert.equal(quiet.intensity, 0)
-  assert.ok(primary.intensity > 0.8)
-  assert.ok(secondary.intensity > 0.5 && secondary.intensity < primary.intensity)
-  assert.notEqual(primary.seed, nextStrike.seed)
 })

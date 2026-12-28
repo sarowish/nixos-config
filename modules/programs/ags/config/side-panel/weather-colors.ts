@@ -2,18 +2,12 @@ import { Gdk } from "ags/gtk4"
 
 /** For the weather popup of the bar, whose card is dark. */
 export const weatherColors = {
-  temperature: "#f3bc7b",
   rain: "#82bdf2",
   snow: "#cbeafa",
-  wind: "#a2d9d1",
   sun: "#f8cd78",
-  moon: "#e7e1f8",
   cloud: "#b7c3db",
   cold: "#a8c8ff",
   feels: "#f5a48c",
-  humidity: "#8fd0e8",
-  pressure: "#c8b6f2",
-  visibility: "#b7c3db",
 } as const
 
 /** Indexed by `uvLevel(...).level`: low, moderate, high, very high, extreme. */
@@ -29,10 +23,10 @@ export const airQualityColors = [
 ] as const
 
 /**
- * The same colours for the side panel's weather page, light enough for its palest sections
+ * The colours of the side panel's weather page, light enough for its palest sections
  * (#48586e). They reach a contrast of 4.5 there, because small text uses them too.
  */
-export const pageColors: Record<keyof typeof weatherColors, string> = {
+export const pageColors = {
   temperature: "#f5c68f",
   rain: "#abd3f6",
   snow: "#cbeafa",
@@ -45,7 +39,7 @@ export const pageColors: Record<keyof typeof weatherColors, string> = {
   humidity: "#9fd7eb",
   pressure: "#d5c8f5",
   visibility: "#c5cfe2",
-}
+} as const
 /** For shapes and large text, which need a contrast of only 3. */
 export const pageUvColors = ["#83cb91", "#e8c65d", "#f5a258", "#f39698", "#c69ff0"] as const
 export const pageAirQualityColors = [
@@ -95,15 +89,6 @@ export function color(hex: string) {
     colors.set(hex, value)
   }
   return value
-}
-
-export function blend(a: Gdk.RGBA, b: Gdk.RGBA, amount: number) {
-  return new Gdk.RGBA({
-    red: a.red + (b.red - a.red) * amount,
-    green: a.green + (b.green - a.green) * amount,
-    blue: a.blue + (b.blue - a.blue) * amount,
-    alpha: a.alpha + (b.alpha - a.alpha) * amount,
-  })
 }
 
 export function withAlpha(value: Gdk.RGBA, alpha: number) {
