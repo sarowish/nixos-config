@@ -76,19 +76,21 @@ function glowAt({ x, y, strength }: Sky["glow"], atX: number, atY: number) {
 /** How much of the lighter sky shows beside a text that ends at `right`. */
 const besideText = (x: number, right: number) => smooth((x - right + 18) / 100)
 
-/** The page's colour, and the lighter sky around the sun or moon where there is no text. */
-export function drawAir(
-  snapshot: Gtk.Snapshot,
-  sky: Sky,
-  width: number,
-  height: number,
-  right: number,
-) {
-  const { glow, page } = sky
-  snapshot.append_color(rgba(page), rect(0, 0, width, height))
+/** The lighter sky around the sun or moon, where there is no text. */
+export function drawAir(snapshot: Gtk.Snapshot, { glow }: Sky, right: number) {
   if (glow.strength <= 0) return
+  const bounds = rect(glow.x - glowRadius, glow.y - glowRadius, glowRadius * 2, glowRadius * 2)
+  const from = right - 18
+  snapshot.push_mask(Gsk.MaskMode.ALPHA)
+  snapshot.append_linear_gradient(
+    bounds,
+    point(from, 0),
+    point(from + 100, 0),
+    [0, 0.25, 0.5, 0.75, 1].map((offset) => stop(offset, rgba(white, smooth(offset)))),
+  )
+  snapshot.pop()
   snapshot.append_radial_gradient(
-    rect(glow.x - glowRadius, glow.y - glowRadius, glowRadius * 2, glowRadius * 2),
+    bounds,
     point(glow.x, glow.y),
     glowRadius,
     glowRadius,
@@ -96,13 +98,7 @@ export function drawAir(
     1,
     glowStops.map(([offset, alpha]) => stop(offset, rgba(glow.color, alpha * glow.strength))),
   )
-  const from = right - 18
-  snapshot.append_linear_gradient(
-    rect(0, 0, from + 100, height),
-    point(from, 0),
-    point(from + 100, 0),
-    [0, 0.25, 0.5, 0.75, 1].map((offset) => stop(offset, rgba(page, 1 - smooth(offset)))),
-  )
+  snapshot.pop()
 }
 
 const ringRadii = [88, 66, 46]
@@ -144,7 +140,7 @@ function onDisc(
   snapshot.restore()
 }
 
-export function drawSun(snapshot: Gtk.Snapshot, { sun }: Sky, seconds: number) {
+export function drawSun(snapshot: Gtk.Snapshot, sun: Sky["sun"], seconds: number) {
   onDisc(snapshot, sun, seconds, () => {
     drawRings(snapshot, sun.rings, [0.09, 0.11, 0.15], sun.grown, seconds)
     disc(snapshot, 0, 0, 30, rgba(sun.color))
@@ -209,7 +205,7 @@ function drawMoonDisc(snapshot: Gtk.Snapshot, phase: number, south: boolean) {
   snapshot.pop()
 }
 
-export function drawMoon(snapshot: Gtk.Snapshot, { moon }: Sky, seconds: number) {
+export function drawMoon(snapshot: Gtk.Snapshot, moon: Sky["moon"], seconds: number) {
   const opacities = [0.05, 0.07, 0.09].map((opacity) => opacity * moon.power)
   onDisc(snapshot, moon, seconds, () => {
     drawRings(snapshot, moonLight, opacities, moon.grown, seconds)
@@ -252,7 +248,7 @@ export function inCloud(
  * Fills the outline of a cloud, with the middle of the cloud at 0, 0. The colour is solid at the top
  * and melts away towards the base.
  */
-function fillCovered(snapshot: Gtk.Snapshot, path: Gsk.Path, { top, low }: Cloud, melt: number) {
+function fillCovered(snapshot: Gtk.Snapshot, path: Gsk.Path, { top, low, melt }: Cloud) {
   snapshot.push_fill(path, Gsk.FillRule.WINDING)
   snapshot.append_linear_gradient(cloudBounds, point(0, -52), point(0, 25), [
     stop(0, rgba(top)),
@@ -316,6 +312,7 @@ function drawFair(
   x: number,
   y: number,
   lines: TextLine[],
+  textShown: number,
 ) {
   const { scale } = cloud
   const right = textBeside(lines, cloud, y)
@@ -335,7 +332,7 @@ function drawFair(
     parts.map((offset) => {
       const at = mix(from, covering, offset)
       const air = glowAt(sky.glow, at, y) * besideText(at, widest(lines))
-      return stop(offset, rgba(mixed(sky.page, sky.glow.color, air), smooth(offset)))
+      return stop(offset, rgba(mixed(sky.page, sky.glow.color, air), smooth(offset) * textShown))
     }),
   )
   snapshot.pop()
@@ -344,7 +341,9 @@ function drawFair(
     cloudBounds,
     across(from),
     across(to),
-    parts.map((offset) => stop(offset, rgba(white, mix(behindText, 1, smooth(offset))))),
+    parts.map((offset) =>
+      stop(offset, rgba(white, mix(mix(1, behindText, textShown), 1, smooth(offset)))),
+    ),
   )
   snapshot.pop()
   fillFair(snapshot, path, sky, cloud, x, y)
@@ -353,25 +352,26 @@ function drawFair(
 
 /**
  * A cloud of any sky, with its middle at `x` and `y`. A fair one is almost gone behind the text. In a
- * covered sky, `drawVeil` makes the text readable.
+ * covered sky, `drawVeil` makes the text readable. `textShown` is how much of the text is there.
  */
 export function drawCloud(
   snapshot: Gtk.Snapshot,
   sky: Sky,
+  cloud: Cloud,
   index: number,
   x: number,
   y: number,
   lines: TextLine[],
+  textShown = 1,
 ) {
-  const cloud = sky.clouds[index]
   const { scale, fair, shown } = cloud
   // While one look turns into the other, both are there.
   faded(snapshot, shown * (1 - fair ** 3), () => {
-    inCloud(snapshot, index, x, y, scale, (path) => fillCovered(snapshot, path, cloud, sky.melt))
+    inCloud(snapshot, index, x, y, scale, (path) => fillCovered(snapshot, path, cloud))
   })
   faded(snapshot, shown * fair, () => {
     inCloud(snapshot, index, x, y, scale, (path) =>
-      drawFair(snapshot, path, sky, cloud, x, y, lines),
+      drawFair(snapshot, path, sky, cloud, x, y, lines, textShown),
     )
   })
 }

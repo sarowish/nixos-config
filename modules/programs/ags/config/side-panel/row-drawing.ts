@@ -67,6 +67,16 @@ export const SkyPicture = GObject.registerClass(
       this.queue_draw()
     }
 
+    /** Where the picture starts, seen from another widget. */
+    origin(ancestor: Gtk.Widget) {
+      const [placed, corner] = this.compute_point(ancestor, this.corner())
+      return placed ? { x: corner.x, y: corner.y } : { x: 0, y: 0 }
+    }
+
+    private corner() {
+      return point((this.get_width() - rowWidth) / 2, (this.get_height() - rowHeight) / 2)
+    }
+
     vfunc_measure(orientation: Gtk.Orientation): [number, number, number, number] {
       const size = orientation === Gtk.Orientation.HORIZONTAL ? rowWidth : rowHeight
       return [size, size, -1, -1]
@@ -76,19 +86,19 @@ export const SkyPicture = GObject.registerClass(
       if (!this.row) return
       const { sky, mist } = this.row
       snapshot.save()
-      snapshot.translate(
-        point((this.get_width() - rowWidth) / 2, (this.get_height() - rowHeight) / 2),
-      )
-      faded(snapshot, sky.sun.shown, () => drawSun(snapshot, sky, 0))
-      faded(snapshot, sky.moon.shown, () => drawMoon(snapshot, sky, 0))
+      snapshot.translate(this.corner())
+      faded(snapshot, sky.sun.shown, () => drawSun(snapshot, sky.sun, 0))
+      faded(snapshot, sky.moon.shown, () => drawMoon(snapshot, sky.moon, 0))
       const clouds = sky.clouds
-        .map(({ x, y, depth, shown }, index) => ({ index, x, y, depth, shown }))
-        .filter(({ shown }) => shown)
-        .sort((a, b) => a.depth - b.depth)
+        .map((cloud, index) => ({ cloud, index }))
+        .filter(({ cloud }) => cloud.shown)
+        .sort((a, b) => a.cloud.depth - b.cloud.depth)
       const front = clouds.pop()
-      for (const { index, x, y } of clouds) drawCloud(snapshot, sky, index, x, y, [])
+      const draw = ({ cloud, index }: (typeof clouds)[number]) =>
+        drawCloud(snapshot, sky, cloud, index, cloud.x, cloud.y, [])
+      clouds.forEach(draw)
       drawRowDetails(snapshot, this.row)
-      if (front) drawCloud(snapshot, sky, front.index, front.x, front.y, [])
+      if (front) draw(front)
       if (mist) drawRowMist(snapshot)
       snapshot.restore()
     }

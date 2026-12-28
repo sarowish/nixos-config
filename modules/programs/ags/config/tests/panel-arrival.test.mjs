@@ -17,6 +17,6 @@ test("everything on a page is in its place once the page has arrived", () => {
   }
   assert.partialDeepStrictEqual(pageFrame(arrivingMs.weather), {
     header: 1,
-    entrance: { glow: 1, rise: 1, clouds: 1, rest: 1 },
+    entrance: { rise: 1, clouds: 1, rest: 1 },
   })
 })

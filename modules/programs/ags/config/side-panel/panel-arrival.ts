@@ -28,10 +28,10 @@ export function pageFrame(arrived: number): PageFrame {
     },
     header: between(arrived, 20, 170),
     entrance: {
-      glow: 1,
       rise: easeOut(between(arrived, 20, 420)),
       clouds: easeOut(between(arrived, 0, 420)),
       rest: between(arrived, 20, 300),
+      row: null,
     },
   }
 }

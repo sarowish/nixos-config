@@ -13,7 +13,7 @@ const hooks = registerHooks({
     ),
 })
 const { cloudShapes, cloudX, skyInterval, skyOf, skyWidth } = await import("../side-panel/sky.ts")
-const { rowSky } = await import("../side-panel/row-sky.ts")
+const { carried, rowSky } = await import("../side-panel/row-sky.ts")
 hooks.deregister()
 
 const weather = {
@@ -125,6 +125,33 @@ test("the weather row always has a picture, also at night without a moon", () =>
       const shown = [row.sun, row.moon, ...row.clouds].filter((part) => part.shown > 0)
       assert.ok(shown.length + stars.length > 0, `${kind}, ${JSON.stringify(time)}`)
     }
+})
+
+test("the row's picture turns into the page's sky without a jump or leaving the panel", () => {
+  const spot = ({ x, y, scale }) => ({ x, y, scale })
+  // The picture is this far below the top of the panel.
+  const inPanel = ({ x, y, scale }) => ({ x: x + 20, y: y + 18, scale })
+  for (const [kind, code] of Object.entries(codes)) {
+    const page = sky({ code })
+    const row = rowSky(page).sky
+    const parts = [
+      [row.sun, page.sun, 30],
+      ...row.clouds.map((cloud, index) => [cloud, page.clouds[index], 62]),
+    ].filter(([part]) => part.shown > 0)
+    for (const [part, to, tall] of parts) {
+      const at = (growth) => carried(inPanel(part), spot(to), growth, tall)
+      for (const [growth, end] of [
+        [0, inPanel(part)],
+        [1, spot(to)],
+      ])
+        for (const [key, value] of Object.entries(end))
+          assert.ok(Math.abs(at(growth)[key] - value) < 0.001, `${kind}: ${key} at ${growth}`)
+      for (let growth = 0; growth <= 1; growth += 0.05) {
+        const { y, scale } = at(growth)
+        assert.ok(y - tall * scale >= 0, `${kind}: ${y} at ${growth}`)
+      }
+    }
+  }
 })
 
 test("more rain or snow falls in more drops, but never fewer than the weather code stands for", () => {

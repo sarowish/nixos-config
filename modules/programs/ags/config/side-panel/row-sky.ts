@@ -1,3 +1,4 @@
+import { mix } from "./easing"
 import { rgb, type Cloud, type Rgb, type Sky } from "./sky"
 
 /** The size of the picture in the weather row. */
@@ -19,7 +20,7 @@ export type RowSky = {
   mist: boolean
 }
 
-type Spot = { x: number; y: number; scale: number }
+export type Spot = { x: number; y: number; scale: number }
 
 // These two clouds of the page are also in the row.
 const large = 11
@@ -82,6 +83,19 @@ const fallingPlaces = [
   { x: 42, y: 51 },
 ]
 
+/**
+ * Where a part of the picture is while the row turns into the page. It first goes up while the
+ * temperature goes down, and only then do they pass each other. `tall` is how far it reaches above
+ * its middle at a scale of 1, which keeps it below the top of the panel.
+ */
+export function carried(from: Spot, to: Spot, growth: number, tall: number): Spot {
+  const scale = mix(from.scale, to.scale, growth)
+  const lifted = Math.max(0, Math.sin(Math.PI * growth)) ** 0.65 * 30
+  const highest = Math.min(tall * scale + 4, to.y)
+  const y = Math.max(mix(from.y, to.y, growth ** 4.5) - lifted, highest)
+  return { x: mix(from.x, to.x, growth ** 1.05), y, scale }
+}
+
 function starsFor(cloudless: boolean, moon: boolean) {
   if (moon) return cloudless ? starsAround : []
   return cloudless ? starsAlone : starsBesideClouds
@@ -101,7 +115,6 @@ export function rowSky(sky: Sky): RowSky {
   return {
     sky: {
       ...sky,
-      melt: 1,
       sun: { ...sun, ...spot, grown: 0 },
       moon: { ...moon, ...spot, scale: spot.scale * moonSize, grown: 0 },
       light: { ...sky.light, ...(night ? {} : { x: spot.x, y: spot.y }) },
@@ -109,7 +122,7 @@ export function rowSky(sky: Sky): RowSky {
         const place = places[index]
         if (!place || cloudless) return { ...cloud, shown: 0 }
         const { top, low } = index === front ? colors.front : colors.back
-        return { ...cloud, ...place, top, low, shown: 1, depth: index === front ? 1 : 0.5 }
+        return { ...cloud, ...place, top, low, melt: 1, shown: 1, depth: index === front ? 1 : 0.5 }
       }),
     },
     stars: sky.stars > 0 ? starsFor(cloudless, moon.shown > 0) : [],

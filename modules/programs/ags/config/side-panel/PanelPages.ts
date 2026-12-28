@@ -38,7 +38,8 @@ type Parts = {
   controls: Still | null
   /** The weather row stays on the top edge. */
   row: Still | null
-  icon: Still | null
+  /** Where the picture of the weather row is. */
+  origin: { x: number; y: number }
   /** Where the colour ends while it is only behind the row. */
   rowDepth: number
   small: Temperature | null
@@ -244,7 +245,6 @@ export const PanelPages = GObject.registerClass(
 
       const large = temperatureOf(weather.temperature, this, visible)
       const small = temperatureOf(summary.temperature, controls, controlsArea)
-      const icon = widgetStill(summary.picture, controls, controlsArea)
       const stills = (widgets: Gtk.Widget[], area: Graphene.Rect) =>
         widgets.map((widget) => widgetStill(widget, this, area))
       const [, row] = summary.widget.compute_bounds(controls)
@@ -253,7 +253,7 @@ export const PanelPages = GObject.registerClass(
       const parts = {
         controlsHeight,
         controls: widgetStill(controls, controls, below),
-        icon,
+        origin: summary.picture.origin(controls),
         small,
         rowDepth: rowEnd + 16,
         header: stills(weather.header, page),
@@ -261,7 +261,7 @@ export const PanelPages = GObject.registerClass(
         cards: stills(weather.cards(), visible),
         large,
       }
-      // The row's picture has its text and its fill, without the icon and number that move away.
+      // The row's picture has its text and its fill, without the picture and number that move away.
       const moving = [summary.picture, summary.temperature]
       for (const widget of moving) widget.opacity = 0
       drawnAgain(controls)
@@ -353,11 +353,12 @@ export const PanelPages = GObject.registerClass(
           const end = mix(20, width, frame.spread) + spreadEdge
           pushFade(snapshot, width, depth, point(end, 0), 1 - spreadEdge / end)
         }
-        this.weather.scene.paint(snapshot, frame.entrance)
+        this.weather.scene.paintPage(snapshot)
         if (spreading) snapshot.pop()
         snapshot.pop()
         snapshot.pop()
       }
+      this.weather.scene.paintGrowing(snapshot, frame.entrance, parts.origin)
 
       parts.cards.forEach((card, index) => {
         const shown = frame.cards[Math.min(index, frame.cards.length - 1)]
@@ -366,21 +367,8 @@ export const PanelPages = GObject.registerClass(
       for (const still of parts.details) drawStill(snapshot, still, frame.details)
       for (const still of parts.header) drawStill(snapshot, still, frame.header)
       drawStill(snapshot, parts.row, frame.rowText)
-      this.snapshotIcon(snapshot, parts.icon, frame.rowIcon)
       this.snapshotTemperature(snapshot, frame, parts)
       snapshot.pop()
-    }
-
-    /** The icon grows a little as it dissolves into the sky. */
-    private snapshotIcon(snapshot: Gtk.Snapshot, icon: Still | null, shown: number) {
-      if (!icon) return
-      const centre = icon.bounds.get_center()
-      const scale = 1 + (1 - shown) * 0.25
-      snapshot.save()
-      snapshot.translate(centre)
-      snapshot.scale(scale, scale)
-      drawStill(snapshot, icon, shown, -centre.x, -centre.y)
-      snapshot.restore()
     }
 
     /** The row's number moves to the page's large one and turns into it on the way. */
@@ -388,7 +376,7 @@ export const PanelPages = GObject.registerClass(
       const { small, large } = parts
       if (!small || !large) {
         // The page is scrolled past its number, or there is none yet.
-        drawStill(snapshot, small?.still ?? null, frame.rowIcon)
+        drawStill(snapshot, small?.still ?? null, frame.rowText)
         drawStill(snapshot, large?.still ?? null, frame.details)
         return
       }
@@ -402,9 +390,9 @@ export const PanelPages = GObject.registerClass(
       snapshot.save()
       snapshot.translate(
         point(
-          // Down first and then to the side, around the icon.
-          mix(small.x, large.x, frame.growth ** 2),
-          mix(small.baseline, large.baseline, frame.growth),
+          // Mostly down first, below the picture that goes up.
+          mix(small.x, large.x, frame.growth ** 1.05),
+          mix(small.baseline, large.baseline, 1 - (1 - frame.growth) ** 2.8),
         ),
       )
       snapshot.push_cross_fade(between(frame.growth, 0.2, 0.7))

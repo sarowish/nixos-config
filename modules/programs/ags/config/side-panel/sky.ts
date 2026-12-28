@@ -47,6 +47,8 @@ export type Cloud = {
   /** The colours of a cloud of a covered sky. */
   top: Rgb
   low: Rgb
+  /** How far down it stays solid. Below that it melts away. */
+  melt: number
 }
 
 /** The sun or moon. */
@@ -70,8 +72,6 @@ export type Sky = {
   sheet: Rgb
   /** How calm a covered sky is behind the text. */
   calm: number
-  /** How far down the clouds of a covered sky stay solid. */
-  melt: number
   /** The lighter sky around the sun or moon. */
   glow: { x: number; y: number; color: Rgb; strength: number }
   /** What lights the fair clouds: from where, and with which edge, body and shaded side. */
@@ -397,7 +397,6 @@ export function skyOf(weather: SceneWeather): Sky | null {
     covered: fair ? 0 : 1,
     sheet: covered.sheet,
     calm: calmness[kind] ?? 0.92,
-    melt: hasRain(kind) ? 0.74 : 0.68,
     glow: {
       ...source,
       color: open.glow,
@@ -424,7 +423,9 @@ export function skyOf(weather: SceneWeather): Sky | null {
     stars: fair && !day ? 1 - twilight * 0.7 : 0,
     clouds: fair
       ? fairClouds(fairRows(kind, (weather.cloudCover ?? (kind === "clear" ? 0 : 50)) / 100))
-      : coveredClouds(hasRain(kind) ? rainPlaces : overcastPlaces, covered),
+      : hasRain(kind)
+        ? coveredClouds(rainPlaces, covered, 0.74)
+        : coveredClouds(overcastPlaces, covered, 0.68),
     fall: hasRain(kind) ? fallOf(kind, weather) : null,
     mist: { strength: kind === "fog" ? 1 : 0, ...mistColors(day, twilight) },
   }
@@ -442,7 +443,7 @@ function coverOf(kind: WeatherSceneKind, { day, twilight, chance }: SceneWeather
   return mixed(day ? byDay : atNight(byDay), atSunset(byDay), twilight)
 }
 
-function coveredClouds(places: Place[], colors: Cover): Cloud[] {
+function coveredClouds(places: Place[], colors: Cover, melt: number): Cloud[] {
   return cloudShapes.map((_shape, index) => {
     const [x, y, scale, depth] = places[index] ?? overcastPlaces[index]
     return {
@@ -457,12 +458,13 @@ function coveredClouds(places: Place[], colors: Cover): Cloud[] {
       fair: 0,
       top: mixed(colors.farTop, colors.nearTop, depth),
       low: mixed(colors.farLow, colors.nearLow, depth),
+      melt,
     }
   })
 }
 
 function fairClouds(rows: Row[]): Cloud[] {
-  const clouds = coveredClouds([], covers.dry)
+  const clouds = coveredClouds([], covers.dry, 0.68)
   for (const { speed, start, length, depth, clouds: places } of rows)
     for (const { cloud, x, y, scale } of places)
       clouds[cloud] = {
