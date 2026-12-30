@@ -43,7 +43,7 @@ window.Player {
   .album {
     margin-top: 2px;
     font-size: 12.5px;
-    color: color-mix(in srgb, var(--text-muted) 72%, var(--surface));
+    color: color-mix(in srgb, var(--text-muted) 86%, var(--surface));
     transition: color $fade ease-out;
   }
 
