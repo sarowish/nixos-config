@@ -52,7 +52,7 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
 
   return (
     <box
-      class="player-card SoftCard vivid"
+      class={mpd.art((art) => (art ? "player-card SoftCard vivid" : "player-card SoftCard"))}
       css={mpd.art((art) => (art ? `--tone: ${art.color};` : ""))}
       orientation={Gtk.Orientation.VERTICAL}
       onUnmap={cancelSeek}

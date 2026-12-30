@@ -16,13 +16,12 @@ $opacity: 100%;
 // A widget has to derive the shades itself, or be inside one that does: a widget that only sets
 // `--tone` keeps the shades of its parent.
 @mixin shades(
-  $base: "@background",
-  $tint: 11%,
+  $surface: "color-mix(in srgb, @background, var(--tone, @accent) 11%)",
   $text: #f2eef5 92%,
   $muted:
     "color-mix(in srgb, color-mix(in srgb, #d9e0ee, var(--tone, @accent) 34%) 80%, transparent)"
 ) {
-  --surface: color-mix(in srgb, #{$base}, var(--tone, @accent) #{$tint});
+  --surface: #{$surface};
   --pastel: color-mix(in srgb, var(--tone, @accent), #ffffff 42%);
   --on-pastel: color-mix(in srgb, var(--tone, @accent) 18%, #120b14);
   --inset: color-mix(in srgb, var(--pastel) 13%, var(--surface));
@@ -42,8 +41,8 @@ $opacity: 100%;
 // The look of the large cards that open away from the bar: the launcher and the wallpaper picker.
 @mixin large-card($radius: $card-radius) {
   @include shades(
-    $base: "color-mix(in srgb, @background, #ffffff 3%)",
-    $tint: 8.5%,
+    $surface:
+      "color-mix(in srgb, color-mix(in srgb, @background, #ffffff 3%), var(--tone, @accent) 8.5%)",
     $text: #f4f6fb 95%,
     // Not transparent, because matched letters would take that over from the text around them.
     $muted: "color-mix(in srgb, color-mix(in srgb, @foreground, @accent 10%) 66%, var(--surface))"
@@ -57,10 +56,12 @@ $opacity: 100%;
   @include surface;
   font-family: "Fira Sans";
 
-  // For cards in the colour of a cover or an app, which has to show more than the accent does.
+  // For cards that set `--tone` to the colour of a cover or an app. The surface is a dark shade of
+  // it, because the blue in `@background` would change its hue. All of these cards are equally dark,
+  // and the factor sets how colourful they are.
   &.vivid {
     @include shades(
-      $tint: 16%,
+      $surface: "oklch(from var(--tone) 0.32 calc(c * 0.35) h)",
       $text: #ffffff 86%,
       $muted: "color-mix(in srgb, var(--tone, @accent) 46%, #c9cede)"
     );

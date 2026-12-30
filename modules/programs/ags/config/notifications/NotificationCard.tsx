@@ -222,22 +222,25 @@ function PopupCardLayout({
       button.update_state([Gtk.AccessibleState.EXPANDED], [expanded()])
   })
   const illustrated = createComputed(() => icon() !== null || picture() !== null)
+  // Critical cards have a colour that no app can change.
+  const tone = createComputed(() => {
+    const own = color()
+    return entry().critical ? null : own
+  })
 
   return (
     <box
       class={createComputed(() =>
         [
-          "NotificationCard popup-card SoftCard vivid",
+          "NotificationCard popup-card SoftCard",
+          tone() && "vivid",
           entry().critical && "critical",
           !illustrated() && "text-only",
         ]
           .filter(Boolean)
           .join(" "),
       )}
-      css={createComputed(() => {
-        const tone = color()
-        return tone && !entry().critical ? `--tone: ${tone};` : ""
-      })}
+      css={tone((value) => (value ? `--tone: ${value};` : ""))}
     >
       <PopupArtwork entry={entry} icon={icon} picture={picture} />
       <box
