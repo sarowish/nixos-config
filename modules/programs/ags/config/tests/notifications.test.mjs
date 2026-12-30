@@ -11,7 +11,7 @@ const hooks = registerHooks({
       context,
     ),
 })
-const { cardColor } = await import("../notifications/card-color.ts")
+const { cardColors } = await import("../notifications/card-color.ts")
 const { leavingMs, slotFrame } = await import("../notifications/popup-motion.ts")
 hooks.deregister()
 
@@ -310,9 +310,10 @@ test("malformed or styling markup stays readable and inline images use alternati
 })
 
 test("a card takes the colour of the app's icon, and a grey icon leaves the accent", () => {
-  assert.equal(cardColor("#2f80ed", "#e2323c"), "#2f80ed")
-  assert.equal(cardColor("#989898", "#e2323c"), null)
-  assert.equal(cardColor(undefined, "#e2323c"), "#e2323c")
+  const picture = { color: "#e2323c", dark: "#c0508a" }
+  assert.deepEqual(cardColors("#2f80ed", picture), { color: "#2f80ed", dark: "#2f80ed" })
+  assert.equal(cardColors("#989898", picture), null)
+  assert.deepEqual(cardColors(undefined, picture), picture)
 })
 
 test("the gap of a closed popup waits for the one that replaces it, and is gone at the end", () => {

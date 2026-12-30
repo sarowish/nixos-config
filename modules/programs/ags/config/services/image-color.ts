@@ -19,11 +19,8 @@ function smallCopy(pixbuf: GdkPixbuf.Pixbuf): PixelImage {
   }
 }
 
-/** The colour that stands out the most in a picture, as hex. */
-export const pixbufColor = (pixbuf: GdkPixbuf.Pixbuf) => strongestColor(smallCopy(pixbuf))
-
-/** The colour that stands out the most in a cover and the one of its dark parts, as hex. */
-export const pixbufCoverColors = (pixbuf: GdkPixbuf.Pixbuf) => coverColors(smallCopy(pixbuf))
+/** The colour that stands out the most in a picture and the one of its dark parts. */
+export const pixbufColors = (pixbuf: GdkPixbuf.Pixbuf) => coverColors(smallCopy(pixbuf))
 
 const grey = new Gdk.RGBA({ red: 0.5, green: 0.5, blue: 0.5, alpha: 1 })
 

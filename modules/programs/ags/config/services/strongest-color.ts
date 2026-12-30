@@ -168,13 +168,24 @@ const relatedHue = (60 / 180) * Math.PI
 // How much more colourful than the strongest colour the one of the dark parts may be.
 const darkBoost = 1.7
 
+export type CoverColors = {
+  /** The colour that stands out the most, as hex. */
+  color: string
+  /** The colour of the dark parts, as hex, for the surface of a card. */
+  dark: string
+}
+
+/** The CSS that gives a `.vivid` card its colours. */
+export const cardCss = ({ color, dark }: CoverColors) =>
+  `--tone: ${color}; --surface-tone: ${dark};`
+
 /**
  * The strongest colour of an image, and the one of its dark parts for a dark surface next to it,
  * both as hex. Light and dark parts often differ in hue, like bright leaves in front of a teal
  * forest. The dark parts only count if they look related to the strongest colour and are large
  * enough. Otherwise both colours are the same.
  */
-export function coverColors(image: PixelImage) {
+export function coverColors(image: PixelImage): CoverColors {
   const { colors, opaque } = readColors(image)
   const main = strongest({ colors, opaque })
   const color = toHex(main)

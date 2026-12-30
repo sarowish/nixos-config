@@ -14,9 +14,9 @@ import Graphene from "gi://Graphene?version=1.0"
 import Gsk from "gi://Gsk?version=4.0"
 import type { Notifications } from "../services/notifications"
 import type { NotificationEntry } from "../services/notification-state"
-import { iconColor, pixbufColor } from "../services/image-color"
+import { iconColor, pixbufColors } from "../services/image-color"
 import { rect } from "../side-panel/still"
-import { cardColor } from "./card-color"
+import { cardColors } from "./card-color"
 
 const iconTheme = () => Gtk.IconTheme.get_for_display(Gdk.Display.get_default()!)
 
@@ -150,8 +150,8 @@ export function NotificationImage({
   return image
 }
 
-/** The colour of a notification's card, as hex, or null for the accent. */
-export function createCardColor(
+/** The colours of a notification's card, or null for the accent. */
+export function createCardColors(
   icon: Accessor<Gio.Icon | null>,
   picture: Accessor<GdkPixbuf.Pixbuf | null>,
 ) {
@@ -164,9 +164,9 @@ export function createCardColor(
   })
   const fromPicture = createMemo(() => {
     const pixbuf = picture()
-    return pixbuf && pixbufColor(pixbuf)
+    return pixbuf && pixbufColors(pixbuf)
   })
-  return createMemo(() => cardColor(fromIcon(), fromPicture()))
+  return createMemo(() => cardColors(fromIcon(), fromPicture()))
 }
 
 const pictureSize = 88

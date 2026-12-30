@@ -4,9 +4,10 @@ import Pango from "gi://Pango?version=1.0"
 import GLib from "gi://GLib?version=2.0"
 import type { Notifications } from "../services/notifications"
 import type { NotificationEntry } from "../services/notification-state"
+import { cardCss } from "../services/strongest-color"
 import {
   appIcon,
-  createCardColor,
+  createCardColors,
   createPicture,
   NotificationImage,
   PopupArtwork,
@@ -189,7 +190,7 @@ function PopupCardLayout({
   dismiss,
 }: CardContent) {
   const { expanded, setExpanded, truncated } = message
-  const color = createCardColor(icon, picture)
+  const colors = createCardColors(icon, picture)
   const more = (
     <button
       class="notification-expand"
@@ -223,8 +224,8 @@ function PopupCardLayout({
   })
   const illustrated = createComputed(() => icon() !== null || picture() !== null)
   // Critical cards have a colour that no app can change.
-  const tone = createComputed(() => {
-    const own = color()
+  const ownColors = createComputed(() => {
+    const own = colors()
     return entry().critical ? null : own
   })
 
@@ -233,14 +234,14 @@ function PopupCardLayout({
       class={createComputed(() =>
         [
           "NotificationCard popup-card SoftCard",
-          tone() && "vivid",
+          ownColors() && "vivid",
           entry().critical && "critical",
           !illustrated() && "text-only",
         ]
           .filter(Boolean)
           .join(" "),
       )}
-      css={tone((value) => (value ? `--tone: ${value};` : ""))}
+      css={ownColors((value) => (value ? cardCss(value) : ""))}
     >
       <PopupArtwork entry={entry} icon={icon} picture={picture} />
       <box

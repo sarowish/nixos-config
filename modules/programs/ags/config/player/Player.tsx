@@ -4,6 +4,7 @@ import GLib from "gi://GLib?version=2.0"
 import Pango from "gi://Pango?version=1.0"
 import type { createMpd } from "../services/mpd"
 import { formatTime } from "../services/mpd-state"
+import { cardCss } from "../services/strongest-color"
 
 export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
   let seekTimer: number | undefined
@@ -53,7 +54,7 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
   return (
     <box
       class={mpd.art((art) => (art ? "player-card SoftCard vivid" : "player-card SoftCard"))}
-      css={mpd.art((art) => (art ? `--tone: ${art.color}; --surface-tone: ${art.dark};` : ""))}
+      css={mpd.art((art) => (art ? cardCss(art) : ""))}
       orientation={Gtk.Orientation.VERTICAL}
       onUnmap={cancelSeek}
     >
