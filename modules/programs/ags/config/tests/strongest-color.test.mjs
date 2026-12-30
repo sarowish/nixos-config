@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { strongestColor, textColor } from "../services/strongest-color.ts"
+import { coverColors, strongestColor, textColor } from "../services/strongest-color.ts"
 
 /** An image of 100 pixels in one row, from a number of pixels for each colour. */
 function image(...parts) {
@@ -53,6 +53,33 @@ test("transparent pixels and the padding of rows don't count", () => {
     pixels: Uint8Array.from([50, 80, 230, 255, 0, 0, 50, 80, 230]),
   })
   assert.ok(channels(padded)[2] > channels(padded)[0] + 40)
+})
+
+test("the dark colour of a cover has the hue of its dark parts", () => {
+  // Bright leaves in front of a dark teal forest. Teal has as much blue as green.
+  const leaves = coverColors(image([50, 80, 220, 100], [50, 20, 70, 68]))
+  const [, leafGreen, leafBlue] = channels(leaves.color)
+  const [red, green, blue] = channels(leaves.dark)
+  assert.ok(leafGreen > leafBlue + 60)
+  assert.ok(Math.abs(green - blue) < 20 && blue > red + 30)
+  // The hues of these are about 28 and 347 degrees in OKLCH, on both sides of the start.
+  const reds = coverColors(image([50, 240, 70, 60], [50, 80, 10, 55]))
+  assert.ok(channels(reds.dark)[2] > channels(reds.color)[2] + 40)
+})
+
+test("dark parts that are unrelated or tiny don't change the dark colour", () => {
+  const unrelated = coverColors(image([50, 230, 200, 40], [50, 50, 30, 90]))
+  assert.equal(unrelated.dark, unrelated.color)
+  const tiny = coverColors(image([97, 80, 220, 100], [3, 20, 70, 68]))
+  assert.equal(tiny.dark, tiny.color)
+})
+
+test("rich dark parts make the dark colour of a dull cover only a little more colourful", () => {
+  const { color, dark } = coverColors(image([90, 190, 140, 132], [10, 45, 12, 10]))
+  // Both are equally light and nearly the same hue, so the range of their channels grows with
+  // their chroma, which may be 1.7 times as high.
+  assert.ok(range(dark) > range(color) * 1.4)
+  assert.ok(range(dark) < range(color) * 2)
 })
 
 /** The contrast ratio of WCAG 2. */

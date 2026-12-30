@@ -98,11 +98,37 @@ function strongestHue(colors: Lch[]) {
   return best > 0 ? ((smooth.indexOf(best) + 0.5) / binCount) * 2 * Math.PI : null
 }
 
-/**
- * The colour that stands out the most in an image, as hex. All results are equally light, and as
- * vivid as the image itself, so an image in greys gives a grey.
- */
-export function strongestColor({ width, height, rowstride, channels, pixels }: PixelImage) {
+const hueDistance = (first: number, second: number) => {
+  const distance = Math.abs(first - second) % (2 * Math.PI)
+  return Math.min(distance, 2 * Math.PI - distance)
+}
+
+/** The mean of a value over colours, in which vivid colours count for more. */
+function weightedMean(colors: Lch[], value: (color: Lch) => number) {
+  let sum = 0
+  let weights = 0
+  for (const color of colors) {
+    const weight = color.chroma ** 2
+    sum += weight * value(color)
+    weights += weight
+  }
+  return sum / weights
+}
+
+/** The colours around the strongest hue and their mean hue, or null for an image without one. */
+function strongestGroup(colors: Lch[]) {
+  const strongest = strongestHue(colors)
+  if (strongest === null) return null
+  const members = colors.filter(({ hue }) => hueDistance(hue, strongest) <= spread)
+  const hue = Math.atan2(
+    weightedMean(members, (color) => Math.sin(color.hue)),
+    weightedMean(members, (color) => Math.cos(color.hue)),
+  )
+  return { members, hue }
+}
+
+/** The pixels of an image that have a colour, and the number of all that aren't transparent. */
+function readColors({ width, height, rowstride, channels, pixels }: PixelImage) {
   const colors: Lch[] = []
   let opaque = 0
   for (let y = 0; y < height; y++) {
@@ -115,29 +141,55 @@ export function strongestColor({ width, height, rowstride, channels, pixels }: P
       if (color.lightness >= 0.15 && color.chroma >= 0.006) colors.push(color)
     }
   }
-  const strongest = strongestHue(colors)
-  if (strongest === null) return toHex({ lightness, chroma: 0, hue: 0 })
+  return { colors, opaque }
+}
 
-  let count = 0
-  let weights = 0
-  let chroma = 0
-  let alpha = 0
-  let beta = 0
-  for (const color of colors) {
-    const distance = Math.abs(color.hue - strongest) % (2 * Math.PI)
-    if (Math.min(distance, 2 * Math.PI - distance) > spread) continue
-    const weight = color.chroma ** 2
-    count++
-    weights += weight
-    chroma += weight * color.chroma
-    alpha += weight * Math.cos(color.hue)
-    beta += weight * Math.sin(color.hue)
-  }
+function strongest({ colors, opaque }: ReturnType<typeof readColors>): Lch {
+  const group = strongestGroup(colors)
+  if (!group) return { lightness, chroma: 0, hue: 0 }
   // A colour on less than 4% of the image fades towards grey.
-  const share = Math.min(1, count / opaque / 0.04)
-  return toHex({
-    lightness,
-    chroma: Math.min(maxChroma, (chroma / weights) * 1.15 * share),
-    hue: Math.atan2(beta, alpha),
-  })
+  const share = Math.min(1, group.members.length / opaque / 0.04)
+  const chroma = weightedMean(group.members, (color) => color.chroma) * 1.15 * share
+  return { lightness, chroma: Math.min(maxChroma, chroma), hue: group.hue }
+}
+
+/**
+ * The colour that stands out the most in an image, as hex. All results are equally light, and as
+ * vivid as the image itself, so an image in greys gives a grey.
+ */
+export const strongestColor = (image: PixelImage) => toHex(strongest(readColors(image)))
+
+// Which pixels are dark, and how much of the image they have to fill to count.
+const darkLightness = 0.52
+const darkChroma = 0.012
+const darkShare = 0.06
+// How far the hue of the dark parts may be from the strongest colour.
+const relatedHue = (60 / 180) * Math.PI
+// How much more colourful than the strongest colour the one of the dark parts may be.
+const darkBoost = 1.7
+
+/**
+ * The strongest colour of an image, and the one of its dark parts for a dark surface next to it,
+ * both as hex. Light and dark parts often differ in hue, like bright leaves in front of a teal
+ * forest. The dark parts only count if they look related to the strongest colour and are large
+ * enough. Otherwise both colours are the same.
+ */
+export function coverColors(image: PixelImage) {
+  const { colors, opaque } = readColors(image)
+  const main = strongest({ colors, opaque })
+  const color = toHex(main)
+  const shades = colors.filter(
+    (shade) =>
+      shade.lightness <= darkLightness &&
+      shade.chroma >= darkChroma &&
+      hueDistance(shade.hue, main.hue) <= relatedHue,
+  )
+  // The hue of a grey is noise, so nothing is related to it.
+  const group =
+    main.chroma >= greyChroma && shades.length >= opaque * darkShare ? strongestGroup(shades) : null
+  if (!group) return { color, dark: color }
+  // The same paint has less chroma in the shade, in proportion to its lightness.
+  const chroma = weightedMean(group.members, (shade) => shade.chroma / shade.lightness) * lightness
+  const dark = { lightness, chroma: Math.min(maxChroma, main.chroma * darkBoost, chroma) }
+  return { color, dark: toHex({ ...dark, hue: group.hue }) }
 }

@@ -57,11 +57,11 @@ $opacity: 100%;
   font-family: "Fira Sans";
 
   // For cards that set `--tone` to the colour of a cover or an app. The surface is a dark shade of
-  // it, because the blue in `@background` would change its hue. All of these cards are equally dark,
-  // and the factor sets how colourful they are.
+  // it, or of `--surface-tone` if the card sets that too, because the blue in `@background` would
+  // change its hue. All of these cards are equally dark, and the factor sets how colourful they are.
   &.vivid {
     @include shades(
-      $surface: "oklch(from var(--tone) 0.32 calc(c * 0.35) h)",
+      $surface: "oklch(from var(--surface-tone, var(--tone)) 0.32 calc(c * 0.35) h)",
       $text: #ffffff 86%,
       $muted: "color-mix(in srgb, var(--tone, @accent) 46%, #c9cede)"
     );
