@@ -67,6 +67,7 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
           $={(picture) => createEffect(() => picture.set_paintable(mpd.art()?.texture ?? null))}
         />
       </overlay>
+      {/* The cover sets the card's width. `maxWidthChars={1}` keeps long text from widening it. */}
       <box class="details" orientation={Gtk.Orientation.VERTICAL}>
         <label
           class="title"
@@ -86,6 +87,8 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
           label={mpd.track((track) => track.artist)}
           visible={mpd.track((track) => track.artist !== "")}
           ellipsize={Pango.EllipsizeMode.END}
+          maxWidthChars={1}
+          hexpand
           tooltipText={mpd.track((track) => track.artist)}
         />
         <label
@@ -94,6 +97,11 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
           label={mpd.track((track) => track.album)}
           visible={mpd.track((track) => track.album !== "")}
           ellipsize={Pango.EllipsizeMode.END}
+          wrap
+          wrapMode={Pango.WrapMode.WORD_CHAR}
+          lines={3}
+          maxWidthChars={1}
+          hexpand
           tooltipText={mpd.track((track) => track.album)}
         />
         <box class="progress" spacing={10}>
