@@ -1,4 +1,4 @@
-import { createEffect, createState, onCleanup } from "ags"
+import { createComputed, createEffect, createState, onCleanup } from "ags"
 import { Gtk } from "ags/gtk4"
 import GLib from "gi://GLib?version=2.0"
 import Pango from "gi://Pango?version=1.0"
@@ -49,14 +49,39 @@ export default function Player({ mpd }: { mpd: ReturnType<typeof createMpd> }) {
   }
   onCleanup(cancelSeek)
 
+  // GTK only notices a style change on a hidden card when the card is shown again. Without this, the
+  // colours of a song that started in the meantime would fade in while the player opens.
+  const [instant, setInstant] = createState(true)
+  let stopWaiting = () => {}
+  function fadeAfterFirstFrame(card: Gtk.Widget) {
+    const clock = card.get_frame_clock()!
+    const painted = clock.connect_after("after-paint", () => {
+      stopWaiting()
+      setInstant(false)
+    })
+    stopWaiting = () => {
+      clock.disconnect(painted)
+      stopWaiting = () => {}
+    }
+  }
+  function hidden() {
+    stopWaiting()
+    setInstant(true)
+    cancelSeek()
+  }
+  onCleanup(() => stopWaiting())
+
   const times = new Gtk.SizeGroup({ mode: Gtk.SizeGroupMode.HORIZONTAL })
 
   return (
     <box
-      class={mpd.art((art) => (art ? "player-card SoftCard vivid" : "player-card SoftCard"))}
+      class={createComputed(
+        () => `player-card SoftCard${mpd.art() ? " vivid" : ""}${instant() ? " instant" : ""}`,
+      )}
       css={mpd.art((art) => (art ? cardCss(art) : ""))}
       orientation={Gtk.Orientation.VERTICAL}
-      onUnmap={cancelSeek}
+      onMap={fadeAfterFirstFrame}
+      onUnmap={hidden}
     >
       <overlay widthRequest={308} heightRequest={308} overflow={Gtk.Overflow.HIDDEN} class="cover">
         <label label="󰝚" class="missing-cover" visible={mpd.art((art) => art === null)} />

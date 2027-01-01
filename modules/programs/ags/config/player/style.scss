@@ -15,6 +15,10 @@ window.Player {
       color $fade ease-out,
       background-color $fade ease-out;
   }
+  .player-card.instant,
+  .player-card.instant * {
+    transition: none;
+  }
   .cover {
     border-radius: soft.inner-radius($inset);
     background: var(--inset);
